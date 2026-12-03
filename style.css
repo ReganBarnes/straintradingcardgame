@@ -456,3 +456,18 @@ body[data-input-profile="mobile"] #manualHud #touchMove{display:grid!important;g
 
 .flightZoom:not([hidden]) {position:absolute;right:max(5px,env(safe-area-inset-right));top:52%;transform:translateY(-50%);z-index:21;display:grid;gap:3px;}
 #game .flightZoom button {width:44px;height:44px;padding:0;border-radius:50%;background:#102738b8;color:white;font:24px/1 system-ui;touch-action:manipulation;}
+#account91 #cloudOpen {position:absolute;right:2%;bottom:2%;z-index:5;padding:8px 12px;background:#173952;color:#ffe8ad;border:1px solid #c7a25d;border-radius:6px;}
+#cloudAccount {max-width:min(88vw,24rem);max-height:85vh;overflow:auto;padding:1rem;background:#102c47;color:#fff1ca;border:1px solid #c8a466;border-radius:8px;}
+#cloudAccount::backdrop {background:#0009;}
+#cloudAccount label {display:grid;gap:.3rem;margin:.6rem 0;}
+#cloudAccount button,#cloudAccount input,#cloudAccount select {padding:.5rem;max-width:100%;font:inherit;}
+#cloudAccount {width:min(90vw,25rem);box-sizing:border-box;margin:auto;background:linear-gradient(155deg,#243652,#111827 75%);padding:clamp(1rem,4vw,1.6rem);box-shadow:0 12px 55px #000b;}
+#cloudAccount h2 {margin:0 0 1rem;font:700 1.55rem Georgia,serif;color:#ffe5a7;}
+#cloudLogin input {width:100%;box-sizing:border-box;min-height:44px;}
+#cloudLogin button,#cloudClose {min-height:44px;margin:.25rem .2rem .25rem 0;}
+#cloudAccount #cloudLink {display:block;}
+#cloudRoom label[hidden] {display:none;}
+#cloudRoom {max-width:min(90vw,28rem);padding:1rem;background:#102c47;color:#fff1ca;border:1px solid #c8a466;border-radius:8px;}
+#cloudRoom::backdrop {background:#0009;}
+#cloudRoom label:not([hidden]) {display:block;margin:.6rem 0;}
+#cloudRoom button,#cloudRoom input {padding:.5rem;font:inherit;}
