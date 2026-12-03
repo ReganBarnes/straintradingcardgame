@@ -1,6 +1,6 @@
 const rounds=[1,3,5,10,20,0];
 const arenas=['mushroom','inferno','frozen','forest','underground','sky','forgotten','royal'];
-const defaults={capacity:2,rounds:1,arena:'mushroom',style:'sim'};
+const defaults={capacity:2,rounds:1,arena:'mushroom',style:'sim',career:true};
 export function installArena(getSession,login){
  const endpoint=document.querySelector('meta[name="gladiator-arena"]')?.content||(location.hostname==='127.0.0.1'||location.hostname==='localhost'?'ws://127.0.0.1:8850':'');
  if(!endpoint)return null;
@@ -8,16 +8,28 @@ export function installArena(getSession,login){
  let frameKeys=new Set(),lastDirs='',lastSent=0,loop=0,authenticatedUser;
  const svc={room:null,id:null,notice:'',editing:false,details,lobbyClick,cancelEdit(){svc.editing=false;receive(svc.room);}};window.gladiatorArena=svc;
  const opts=document.createElement('section');opts.id='arenaOnlineOptions';opts.hidden=true;
- opts.innerHTML='<label>Battle style <select name="style"><option value="sim">Sim Battle</option><option value="manual">Manual Battle</option></select></label><label>Arena <select name="arena"></select></label><label>Room code (optional) <input name="code" maxlength="6" inputmode="numeric" placeholder="6 digits"></label><label><input name="listed" type="checkbox" checked> Show in Public Games</label>';
+ opts.innerHTML='<label>Battle style <select name="style"><option value="sim">Sim Battle</option><option value="manual">Manual Battle</option></select></label><label>Arena <select name="arena"></select></label><label>Fighters <select name="career"><option value="career">Career fighters Â· unranked</option><option value="ranked">Standard fighters Â· ranked</option></select></label><label>My career <select name="profile"></select></label><label>Room code (optional) <input name="code" maxlength="6" inputmode="numeric" placeholder="6 digits"></label><label><input name="listed" type="checkbox" checked> Show in Public Games</label>';
  $('c53dialog').append(opts);const field=n=>opts.querySelector('[name='+n+']');
  for(const arena of arenas)field('arena').add(new Option(window.arena76Name(arena),arena));
- const conf={...defaults,taken:[],guest:false,notice:'',step(key,d){if(this.guest)return;this[key]=key==='capacity'?Math.max(2,Math.min(8,this.capacity+d)):rounds[Math.max(0,Math.min(rounds.length-1,rounds.indexOf(this.rounds)+d))];quickRender();},async confirm(pick){
+ function profileOptions(){
+  const select=field('profile'),accounts=loadCareers().accounts;
+  select.replaceChildren(...accounts.map(a=>new Option(a.displayName,a.id)));
+  if(!accounts.length)select.add(new Option('New fighter',''));
+  const active=careerAccount(lastAccount());if(active)select.value=active.id;
+ }
+ function buildFor(pick){
+  const a=loadCareers().accounts.find(a=>a.id===field('profile').value);
+  const r=a?.characters?.[pick];if(!r||field('career').value!=='career')return null;
+  const {level,s,sw,sh,relics,skills,signature,loadout}=r;
+  return {level,s,sw,sh,relics,skills,signature,loadout};
+ }
+ const conf={...defaults,previewRecord:buildFor,taken:[],guest:false,notice:'',step(key,d){if(this.guest)return;this[key]=key==='capacity'?Math.max(2,Math.min(8,this.capacity+d)):rounds[Math.max(0,Math.min(rounds.length-1,rounds.indexOf(this.rounds)+d))];quickRender();},async confirm(pick){
   if(this.pending)return;this.pending=true;
-  try{if(svc.editing){await request('pick',{pick});svc.editing=false;receive(svc.room);return;}await request(this.guest?'join':'create',{...defaults,capacity:this.capacity,rounds:this.rounds,style:field('style').value,arena:field('arena').value,code:this.guest?selectedCode:field('code').value.trim(),listed:field('listed').checked,pick});}
+  try{if(svc.editing){await request('pick',{pick,build:buildFor(pick)});svc.editing=false;receive(svc.room);return;}await request(this.guest?'join':'create',{...defaults,capacity:this.capacity,rounds:this.rounds,style:field('style').value,arena:field('arena').value,code:this.guest?selectedCode:field('code').value.trim(),listed:field('listed').checked,career:field('career').value==='career',pick,build:buildFor(pick)});}
   catch(e){this.notice=e.message;quickRender();}finally{this.pending=false;}
  }};
  window.gladiatorSetup=conf;
- const send=m=>{if(ws?.readyState!==1)throw Error('Arena disconnected. Reconnecting…');ws.send(JSON.stringify(m));};
+ const send=m=>{if(ws?.readyState!==1)throw Error('Arena disconnected. Reconnectingâ€¦');ws.send(JSON.stringify(m));};
  async function connect(){
   const ses=await getSession();if(!ses||!window.gladiatorIdentity){login();throw Error('Sign in and choose your account name first.');}
   if(ws?.readyState===1&&authenticatedUser===ses.user.id)return;
@@ -36,7 +48,7 @@ export function installArena(getSession,login){
    };
    sock.onclose=()=>{authenticatedUser=null;opening=null;reject(Error('Could not connect to the battle server.'));
     for(const entry of requests.values())entry.reject(Error('Arena disconnected.'));requests.clear();
-    if(joined){svc.notice='Connection lost. Rejoining…';$('liveBattleStatus')?.replaceChildren(svc.notice);clearTimeout(retry);retry=setTimeout(()=>connect().catch(()=>{}),1200);}
+    if(joined){svc.notice='Connection lost. Rejoiningâ€¦';$('liveBattleStatus')?.replaceChildren(svc.notice);clearTimeout(retry);retry=setTimeout(()=>connect().catch(()=>{}),1200);}
    };
   });return opening;
  }
@@ -52,6 +64,7 @@ export function installArena(getSession,login){
   selectedCode=code||'';Object.assign(conf,defaults,found||{},{guest:!!code,taken:found?.taken||[],notice:''});
   field('arena').value=conf.arena;field('style').value=conf.style;field('code').value=code||'';field('listed').checked=true;
   for(const node of opts.querySelectorAll('input,select'))node.disabled=!!code;
+  profileOptions();field('profile').disabled=false;field('career').value=conf.career?'career':'ranked';
   frontPage('home');const j=$('join84');if(j)j.hidden=true;
   openHostModeCards();openHostSelection('online');return {ok:true};
  }
@@ -67,7 +80,7 @@ export function installArena(getSession,login){
   if(activeRound!==key){stopBattle();activeRound=key;enterBattle(r);}
   if(r.phase==='result'){
    running=false;resetManual();cancelAnimationFrame(loop);
-   const won=r.players[r.winner];$('liveBattleStatus').textContent=(won?won.name+' wins round '+r.round:'Round '+r.round+' ended in a draw')+' · '+r.players.map(p=>p.name+' '+p.wins).join(' / ')+' · '+(!won?'No ranked reward':won.id===svc.id?'30 XP · 18 gold':'12 XP · 6 gold');
+   const won=r.players[r.winner];$('liveBattleStatus').textContent=(won?won.name+' wins round '+r.round:'Round '+r.round+' ended in a draw')+' Â· '+r.players.map(p=>p.name+' '+p.wins).join(' / ')+' Â· '+(r.career?'Career battle':!won?'No ranked reward':won.id===svc.id?'30 XP Â· 18 gold':'12 XP Â· 6 gold');
    $('liveArenaExit').hidden=false;$('liveArenaNext').hidden=r.host!==svc.id||!!r.rounds&&r.round>=r.rounds;
   }
  }
@@ -78,10 +91,11 @@ export function installArena(getSession,login){
   const me=r.players.findIndex(p=>p.id===svc.id);
   lRules={mode:'ai',control:r.style,controlId:me,career:false,rounds:r.rounds,arena76Choice:r.arena,arena76Active:r.arena,splat:true,bars:true,reward:0};
   W=r.players.map((p,i)=>Object.assign(make(i,p.name,fighterNames[characterIds.indexOf(p.pick)]),{characterId:p.pick,skin:i}));
+  W.forEach((w,i)=>{if(r.career&&r.players[i].build)applyCareer(w,r.players[i].build);});
   fighters=W.map(w=>({w,hp:maxHP(w),max:maxHP(w),stamina:staminaMax(w),maxStamina:staminaMax(w),x:480,y:275,heading:0,phase:0}));
   selected=me;round=r.round-1;testMode=true;order=[];particles=[];magicImpacts=[];greenHits=[];finishDelay=0;battleIntro=null;running=true;roundRewards=[];setScreen('arena');render();prepareManual();frameKeys=new Set();
   const bar=document.createElement('aside');bar.id='liveArenaBar';bar.innerHTML='<span id="liveBattleStatus"></span> <button id="liveArenaNext" hidden>Next round</button> <button id="liveArenaExit" hidden>Return to menu</button>';
-  document.body.append(bar);$('liveBattleStatus').textContent='Round '+r.round+' · '+(r.style==='manual'?'You control '+W[me].n:'Sim Battle');
+  document.body.append(bar);$('liveBattleStatus').textContent='Round '+r.round+' Â· '+(r.style==='manual'?'You control '+W[me].n:'Sim Battle');
   $('liveArenaNext').onclick=()=>action('next');$('liveArenaExit').onclick=()=>action('leave');
   window.gladiatorSendAction=a=>{if(svc.room?.style==='manual'&&ws?.readyState===1)send({type:'input',dirs:[...manualKeys],action:a});};
   function update(now){
@@ -98,15 +112,15 @@ export function installArena(getSession,login){
  function details(kind){
   const r=svc.room;if(!r)return;
   $('l87native').hidden=true;$('l87dialogTitle').textContent=kind==='players'?'Players and readiness':'Battle settings';
-  $('l87dialogContent').textContent=kind==='players'?r.players.map(p=>p.name+' · '+fighterNames[characterIds.indexOf(p.pick)]+' · '+(p.ready?'Ready':'Choosing')).join(' / '):
-   r.capacity+' players · '+(r.style==='manual'?'Manual Battle':'Sim Battle')+' · '+(r.rounds||'Unlimited')+' rounds · '+window.arena76Name(r.arena);
+  $('l87dialogContent').textContent=kind==='players'?r.players.map(p=>p.name+' Â· '+fighterNames[characterIds.indexOf(p.pick)]+' Â· '+(p.ready?'Ready':'Choosing')).join(' / '):
+   r.capacity+' players Â· '+(r.style==='manual'?'Manual Battle':'Sim Battle')+' Â· '+(r.rounds||'Unlimited')+' rounds Â· '+window.arena76Name(r.arena);
   if(kind==='players'){
    const mine=r.players.find(p=>p.id===svc.id),button=document.createElement('button');
    button.textContent='Change my gladiator';button.disabled=mine.ready;button.onclick=()=>{
     svc.editing=true;$('l87modal').hidden=true;$('lobby87').hidden=true;
     Object.assign(conf,r,{guest:true,taken:r.players.filter(p=>p!==mine).map(p=>p.pick),notice:'Choose your gladiator'});
     for(const node of opts.querySelectorAll('select,input'))node.disabled=true;
-    field('style').value=r.style;field('arena').value=r.arena;field('code').value=r.code;
+    field('profile').disabled=false;field('career').value=r.career?'career':'ranked';field('style').value=r.style;field('arena').value=r.arena;field('code').value=r.code;
     openHostModeCards();openHostSelection('online');
    };$('l87dialogContent').append(document.createElement('br'),button);
   }else if(kind==='settings'){

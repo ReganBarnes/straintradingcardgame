@@ -40,7 +40,7 @@ const hasShield=w=>!isAlf(w)&&!isBud(w)&&!isAxe(w)&&(isHaze(w)||isTank(w)||!!w.s
 const baseMaxHP=w=>isBeast(w)?w.beastHP:isAlf(w)?165+18*Math.max(0,w.s[1]-1):isPurple(w)?100+18*Math.max(0,w.s[1]-1):isHaze(w)?108+18*Math.max(0,w.s[1]-1):isBud(w)?105+18*Math.max(0,w.s[1]-1):isAxe(w)?135+18*Math.max(0,w.s[1]-1):isTank(w)?145+18*Math.max(0,w.s[1]-1):isMage(w)?75+18*Math.max(0,w.s[1]-1):100+18*w.s[1];
 function tavBuff83(w){return !testMode&&lRules?.career&&lRules.mission66&&lRules.tavern83&&w===W[0]&&!w.ai?lRules.tavern83:'';}
 const tavMult83=(w,k)=>{const b=tavBuff83(w);return k==='damage'?(b==='strength'?1.2:b==='tonic'?1.1:1):k==='resist'?(b==='defence'?.8:b==='tonic'||b==='ward'?.9:1):k==='speed'?(b==='agility'?1.2:b==='tonic'?1.1:1):k==='hp'?(b==='health'?1.25:b==='tonic'||b==='ward'?1.1:1):k==='sta'?(b==='endurance'?1.25:b==='tonic'?1.1:1):k==='regen'?(b==='recovery'?1.2:1):1;};
-const maxHP=w=>(baseMaxHP(w)+skillBonus(w).hp)*tavMult83(w,'hp');
+const maxHP=w=>(baseMaxHP(w)+skillBonus(w).hp+((w.relics&1)?12:0))*tavMult83(w,'hp');
 let testMode=false;
 let W=[];
 let round=0;
@@ -50,6 +50,8 @@ let order=[];
 let particles=[];
 let musicTick=0;
 function make(i,p,n){return {id:i,p:p||'AI rival',n:n||['Crimson','Cobalt','Viper','Gold','Phantom','Ember','Rose','Tsunami','Ghost','Iron'][i],ai:!p,gold:100,xp:0,level:1,points:0,s:[1,1,1,1,1],sw:0,sh:0,wins:0,fights:0}}
+const careerFields=['gold','xp','level','points','s','sw','sh','wins','fights','skills','signature','loadout','relics'];
+function applyCareer(w,record){if(!record)return;for(const k of careerFields){if(k==='skills'){w.skills=validateSkills(w,record.skills);continue;}if(k==='loadout'){w.loadout=Array.isArray(record.loadout)?record.loadout.slice(0,8).map(v=>typeof v==='string'?v:''):undefined;continue;}if(k==='s'){if(Array.isArray(record.s)&&record.s.length===5)w.s=record.s.map(v=>Math.max(1,Math.floor(Number(v)||1)));}else if(Number.isFinite(record[k]))w[k]=Math.max(k==='level'?1:0,Math.floor(record[k]));}w.relics=(w.relics||0)&3;w.sw=Math.min(w.sw,attackGear(w).length-1);w.sh=Math.min(w.sh,defenceGear(w).length-1);w.skills=validateSkills(w,w.skills);w.signature=w.signature&&skillBonus(w).signature?1:0;}
 function humans(){return W.filter(w=>!w.ai)}
 let fighters=[];
 let greenHits=[];
@@ -125,6 +127,7 @@ const skillDeps=[[],[0],[0],[1],[2],[1,2],[3],[4],[5],[6,7,8]];
 const specialInfo={heavy:['heavy',.06,'Heavy attacks +6% damage'],guard:['guard',.12,'Guard stamina cost −12%'],counter:['counter',.12,'Parry counters +12% damage'],fire:['fire',.10,'Fire spells +10% damage'],magic:['magic',.07,'Ranged magic +7% damage'],recall:['recall',.45,'Spear return 0.45s faster'],push:['push',.18,'Knockback +18%'],lightning:['lightning',.10,'Lightning damage +10%'],speed:['speed',.035,'Movement speed +3.5%'],blink:['blink',.50,'Teleport cooldown −0.5s, cost −3 stamina'],shock:['shock',.12,'Shock stun +0.12 seconds'],poison:['poison',.50,'Poison duration +0.5 seconds'],star:['star',.14,'Star return 0.14s faster'],burp:['burp',1.2,'Burp cooldown −1.2 seconds']};
 const SKILL_TREES=Object.fromEntries(Object.entries(SKILL_BRANCHES).map(([id,branches])=>[id,branches.map(([title,move,special,cap,names],b)=>{const n=names.split('|'),belch=move==='Confusing burp',specialNode=specialInfo[special];const effects=[belch?['reach',4,'Burp reach +4 units']:['damage',.045,move+' damage +4.5%'],['cost',.08,move+' stamina cost −8%'],['reach',5,move+' range +5 units'],['recover',.08,move+' recovery −8%'],b===0?['hp',8,'Maximum health +8']:['sta',7,'Maximum stamina +7'],specialNode,b===0?['signature',1,'Unlock '+SIGNATURE_GEAR[id][0]+' • equip for +2 base attack power and a signature appearance.']:belch?['reach',5,'Burp reach +5 units']:['damage',.06,move+' damage +6%'],['regen',.06,'Stamina recovery +6%'],b===2?['speed',.03,'Movement speed +3%']:['resist',.025,'Incoming damage −2.5%'],['unlock',1,'Unlock '+cap+' — '+CAPSTONE_EFFECTS[cap].text+' (+10% base stamina cost.)']];return {title,nodes:effects.map(([type,value,desc],i)=>({id:`${b}-${i}`,name:i===9?cap:b===0&&i===6?SIGNATURE_GEAR[id][0]:n[i],move,type,value,desc,requires:skillDeps[i].map(j=>`${b}-${j}`),level:i===9?10:1,cap:i===9}))};})]));
 const skillNodes=w=>(SKILL_TREES[w.characterId]||[]).flatMap(b=>b.nodes);
+function validateSkills(w,list){const allowed=new Set(Array.isArray(list)?list:[]),out=[];for(const n of skillNodes(w))if(out.length<Math.max(0,(w.level||1)-1)&&allowed.has(n.id)&&(w.level||1)>=n.level&&n.requires.every(r=>out.includes(r)))out.push(n.id);return out;}
 const skillCache=new WeakMap();
 function skillBonus(w){const key=(w.skills||[]).join(',');const prev=skillCache.get(w);if(prev?.key===key)return prev.b;const b={hp:0,sta:0,regen:0,speed:0,resist:0,guard:0,heavy:0,counter:0,fire:0,magic:0,recall:0,push:0,lightning:0,blink:0,shock:0,poison:0,star:0,burp:0,signature:0,moves:{},unlocks:[]};for(const n of skillNodes(w)){if(!(w.skills||[]).includes(n.id))continue;if(n.type==='unlock')b.unlocks.push(n);else if(['damage','cost','reach','recover'].includes(n.type)){let m=b.moves[n.move]??={damage:0,cost:0,reach:0,recover:0};m[n.type]+=n.value;}else b[n.type]=(b[n.type]||0)+n.value;}skillCache.set(w,{key,b});return b;}
 function skillMove(a,m){if(!m||m.skillPrepared)return m;const b=skillBonus(a.w),base=m.skillBase||m.name,mod=b.moves[base]||{},cap=m.skillVariant?(CAPSTONE_EFFECTS[m.name]||{}):{},extra=cap.mult||1,heavy=m.heavy?b.heavy:0,magic=m.magic?b.magic:0,fire=m.magic&&!m.lightning&&/flame|fire|ember|inferno/i.test(base)?b.fire:0,lightning=m.lightning?b.lightning:0,counter=/counter|riposte|reflect/i.test(base)?b.counter:0;return {...m,skillPrepared:true,cap,wind:m.wind*(cap.wind||1)*(cap.combo?1.45:1),mult:m.mult*extra*(1+(mod.damage||0)+heavy+magic+fire+lightning+counter),cost:Math.max(1,Math.round(m.cost*(m.skillVariant?1.10:1)*(1-(mod.cost||0)))),recover:m.recover*(1-(mod.recover||0))};}
@@ -187,7 +190,7 @@ const BODY_GAP=39;
 const PARRY_WINDOW=.105;
 const reachOf=(a,m)=>m.reach+5+(skillBonus(a.w).moves[m.skillBase||m.name]?.reach||0)+(m.skillVariant?(m.cap?.reach||8):0)+(m.lightning?Math.max(0,a.w.sw-1)*2:m.magic?24:Math.max(0,a.w.sw-1)*2);
 const RIPOSTE={name:"Riposte",style:"riposte",cost:6,clip:"hit_to_stomach",mult:1.24,wind:.17,recover:.26,reach:45,arc:.66,height:.86};
-const staminaMax=w=>((isBeast(w)?(w.beastStamina||90):isAlf(w)?75:isPurple(w)?105:isHaze(w)?110:isBud(w)?105:isAxe(w)?110:isTank(w)?130:isMage(w)?75:100)+10*Math.max(0,w.s[4]-1)+skillBonus(w).sta)*tavMult83(w,'sta');
+const staminaMax=w=>((isBeast(w)?(w.beastStamina||90):isAlf(w)?75:isPurple(w)?105:isHaze(w)?110:isBud(w)?105:isAxe(w)?110:isTank(w)?130:isMage(w)?75:100)+10*Math.max(0,w.s[4]-1)+skillBonus(w).sta+((w.relics&2)?10:0))*tavMult83(w,'sta');
 function initStamina(a){if(!Number.isFinite(a.maxStamina))a.maxStamina=staminaMax(a.w);if(!Number.isFinite(a.stamina))a.stamina=a.maxStamina;}
 function spendStamina(a,cost,delay=.48){initStamina(a);if(a.stamina+1e-6<cost)return false;a.stamina=Math.max(0,a.stamina-cost);a.staminaDelay=Math.max(a.staminaDelay||0,delay);if(a.stamina<12)a.exhausted=true;return true;}
 function staminaTick(a,dt){initStamina(a);a.staminaDelay=Math.max(0,(a.staminaDelay||0)-dt);if(!a.staminaDelay&&!a.pending&&!a.guard&&!a.dodge&&!a.stagger&&a.attack<=0){let rate=(a.exhausted?24:17)+Math.min(24,2*Math.max(0,a.w.s[4]-1));a.stamina=Math.min(a.maxStamina,a.stamina+rate*dt*(isMage(a.w)?1.20:1)*(1+skillBonus(a.w).regen)*tavMult83(a.w,'regen'));}if(a.exhausted&&a.stamina>=Math.min(36,a.maxStamina*.36))a.exhausted=false;}
@@ -367,6 +370,7 @@ const count=()=>+$('lCount').value;
   window.gladiatorInputKeys=id=>keys[id];
  }
  W=picks.map((id,i)=>Object.assign(make(i,'Player '+(i+1),fighterNames[characterIds.indexOf(id)]),{characterId:id,skin:i}));
+ W.forEach((w,i)=>{if(options?.builds?.[i])applyCareer(w,options.builds[i]);});
  beginBattle();
  const frames=[];
  const visible='x y vx vy heading phase hp max stamina maxStamina state attack attackMax attackSerial attackTarget blinkPose burnTime confused dodge dodgeMax dvx dvy exhausted fistFlash guard guardBreak guardBreakMax guardImpact guardMax guardStyle guardType hazeGrab hit hitClip hitMax knockTime move pending poisonTime reactionId slowTime spearAway spearFlight stagger staggerMax starAway starFlight targetId cd defenceCd exhausted targetId vanish85 visualClash77 visualMiss77 visualSide77 wardFlash wardFlashAngle wardFlashBroken wardFlashHeight'.split(' ');

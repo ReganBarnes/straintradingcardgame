@@ -22,8 +22,8 @@ const wss=new WebSocketServer({server,maxPayload:8192});
 const send=(ws,msg)=>{if(ws?.readyState===1&&ws.bufferedAmount<256000)ws.send(JSON.stringify(msg));};
 const broadcast=(r,msg)=>r.players.forEach(p=>send(sockets.get(p.id),msg));
 function state(r){
- return {code:r.code,host:r.host,capacity:r.capacity,listed:r.listed,style:r.style,arena:r.arena,rounds:r.rounds,round:r.round,phase:r.phase,winner:r.winner??null,
-  players:r.players.map(({id,name,pick,ready,wins})=>({id,name,pick,ready,wins}))};
+ return {code:r.code,host:r.host,capacity:r.capacity,listed:r.listed,style:r.style,arena:r.arena,rounds:r.rounds,round:r.round,phase:r.phase,career:r.career,winner:r.winner??null,
+  players:r.players.map(({id,name,pick,ready,wins,build})=>({id,name,pick,ready,wins,build}))};
 }
 const roster=r=>broadcast(r,{type:'room',room:state(r)});
 function settings(m){
@@ -52,15 +52,23 @@ function leave(r,u){
  if(u.id===r.host){closeRoom(r,'The host closed the lobby.');return;}
  memberships.delete(u.id);r.players=r.players.filter(p=>p.id!==u.id);send(sockets.get(u.id),{type:'left'});roster(r);
 }
-function add(r,u,pick){
+function careerBuild(record){
+ if(!record||typeof record!=='object')return null;
+ const whole=(v,min,max)=>Number.isFinite(v)?Math.min(max,Math.max(min,Math.floor(v))):min;
+ const strings=(v,n)=>Array.isArray(v)?v.slice(0,n).filter(s=>typeof s==='string'&&s.length<=80):[];
+ return {level:whole(record.level,1,10000),s:Array.from({length:5},(_,i)=>whole(record.s?.[i],1,10)),
+  sw:whole(record.sw,0,4),sh:whole(record.sh,0,3),signature:whole(record.signature,0,1),
+  relics:whole(record.relics,0,3),skills:strings(record.skills,30),loadout:strings(record.loadout,8)};
+}
+function add(r,u,pick,build){
  if(memberships.has(u.id))throw Error('Leave your current lobby first.');
  if(!fighters.includes(pick)||r.players.some(p=>p.pick===pick))throw Error('That fighter is unavailable. Choose another.');
  if(r.phase!=='lobby'||r.players.length>=r.capacity)throw Error('This lobby is full or already fighting.');
- r.players.push({...u,pick,ready:false,wins:0});memberships.set(u.id,r);roster(r);
+ r.players.push({...u,pick,build:r.career?careerBuild(build):null,ready:false,wins:0});memberships.set(u.id,r);roster(r);
 }
 function start(r){
  if(r.phase!=='lobby'||r.players.length!==r.capacity||r.players.some(p=>!p.ready||!sockets.has(p.id)))throw Error('Fill every player slot and ready up first.');
- const engine=simulate(r.players.map(p=>p.pick),{style:r.style});
+ const engine=simulate(r.players.map(p=>p.pick),{style:r.style,builds:r.career?r.players.map(p=>p.build):null});
  r.engine=engine;r.round++;r.phase='battle';r.winner=null;r.frame=null;r.updated=Date.now();r.startTime=Date.now()+1500;
  roster(r);r.timer=setInterval(()=>{
   if(Date.now()<r.startTime)return;
@@ -76,7 +84,7 @@ function start(r){
    if(result.winner===null)return;
    clearInterval(r.timer);r.engine=null;r.phase='result';r.winner=result.winner;if(r.winner>=0)r.players[r.winner].wins++;
    r.updated=Date.now();for(const p of r.players)p.ready=false;
-   roster(r);if(r.winner>=0)record(r).catch(err=>console.error('Rank recording:',err.message));
+   roster(r);if(r.winner>=0&&!r.career)record(r).catch(err=>console.error('Rank recording:',err.message));
   }catch(err){console.error('Simulation:',err.message);closeRoom(r,'Battle interrupted. Please create another lobby.');}
  },50);
 }
@@ -102,16 +110,16 @@ async function flush(){
 setInterval(()=>flush().catch(e=>console.error(e.message)),15000).unref();
 function handle(ws,u,m){
  const r=memberships.get(u.id);
- if(m.type==='list'){send(ws,{type:'list',request:m.request,games:[...rooms.values()].filter(v=>v.listed&&v.phase==='lobby').map(v=>({code:v.code,host:v.players[0].name,mode:v.style==='manual'?'Manual Battle':'Sim Battle',players:v.players.length,capacity:v.capacity}))});return;}
- if(m.type==='inspect'){const v=rooms.get(m.code);send(ws,{type:'inspect',request:m.request,room:v?{capacity:v.capacity,rounds:v.rounds,arena:v.arena,style:v.style,taken:v.players.map(p=>p.pick)}:null});return;}
+ if(m.type==='list'){send(ws,{type:'list',request:m.request,games:[...rooms.values()].filter(v=>v.listed&&v.phase==='lobby').map(v=>({code:v.code,host:v.players[0].name,mode:(v.style==='manual'?'Manual Battle':'Sim Battle')+(v.career?' · Career':' · Ranked'),players:v.players.length,capacity:v.capacity}))});return;}
+ if(m.type==='inspect'){const v=rooms.get(m.code);send(ws,{type:'inspect',request:m.request,room:v?{capacity:v.capacity,rounds:v.rounds,arena:v.arena,style:v.style,career:v.career,taken:v.players.map(p=>p.pick)}:null});return;}
  if(m.type==='create'){
   if(r)throw Error('Leave your current lobby first.');
   let code=m.code;if(!code){do{code=String(randomInt(100000,1000000));}while(rooms.has(code));}
   if(!/^\d{6}$/.test(code)||rooms.has(code))throw Error('Choose an unused six-digit code.');
-  const v={...settings(m),code,host:u.id,listed:!!m.listed,players:[],phase:'lobby',round:0,updated:Date.now()};
-  add(v,u,m.pick);rooms.set(code,v);return;
+  const v={...settings(m),career:m.career===true,code,host:u.id,listed:!!m.listed,players:[],phase:'lobby',round:0,updated:Date.now()};
+  add(v,u,m.pick,m.build);rooms.set(code,v);return;
  }
- if(m.type==='join'){const v=rooms.get(m.code);if(!v)throw Error('Lobby code not found.');add(v,u,m.pick);return;}
+ if(m.type==='join'){const v=rooms.get(m.code);if(!v)throw Error('Lobby code not found.');add(v,u,m.pick,m.build);return;}
  if(!r)throw Error('Join a lobby first.');
  const p=r.players.find(p=>p.id===u.id);r.updated=Date.now();
  if(m.type==='leave')return leave(r,u);
@@ -126,7 +134,7 @@ function handle(ws,u,m){
  if(m.type==='pick'){
   if(p.ready)throw Error('Cancel ready before changing fighter.');
   if(!fighters.includes(m.pick)||r.players.some(q=>q!==p&&q.pick===m.pick))throw Error('That fighter is taken.');
-  p.pick=m.pick;roster(r);
+  p.pick=m.pick;p.build=r.career?careerBuild(m.build):null;roster(r);
  }else if(m.type==='ready'){p.ready=!p.ready;roster(r);}
  else if(m.type==='start'&&r.host===u.id)start(r);
  else if(m.type==='settings'&&r.host===u.id){

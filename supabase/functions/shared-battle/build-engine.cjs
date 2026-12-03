@@ -23,7 +23,7 @@ function visit(node,parent={},key=''){
  for(const [k,v] of Object.entries(node))if(Array.isArray(v))v.forEach(x=>visit(x,node,k));else if(v&&typeof v==='object')visit(v,node,k);
 }
 function include(name){if(!defs.has(name)||keep.has(name)||skip.has(name))return;keep.add(name);for(const i of items.filter(x=>x.name===name))visit(i.node);}
-['activateMove','manualDefend','cycleManualTarget','beginBattle','step','make','fighterNames','characterIds','running','fighters','last','W','order','particles','greenHits','magicImpacts','finishDelay'].forEach(include);
+['applyCareer','activateMove','manualDefend','cycleManualTarget','beginBattle','step','make','fighterNames','characterIds','running','fighters','last','W','order','particles','greenHits','magicImpacts','finishDelay'].forEach(include);
 let out=items.filter(x=>keep.has(x.name)).map(x=>x.code).join('\n');
 
 const target=path.join(__dirname,'engine.mjs');

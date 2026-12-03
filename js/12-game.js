@@ -27,7 +27,7 @@ function drawLobby(){
  if(room?.phase==='lobby'){
   root.hidden=false;lastVisible=true;page=0;fit();
   drawCards(room.players.map((p,i)=>({id:i,characterId:p.pick,n:fighterNames[characterIds.indexOf(p.pick)],p:p.name,ready:p.ready})),true);
-  text('l87type',room.listed?'PUBLIC LOBBY':'PRIVATE LOBBY');text('l87connection','CODE '+room.code);
+  text('l87type',room.career?'CAREER LOBBY':room.listed?'PUBLIC LOBBY':'PRIVATE LOBBY');text('l87connection','CODE '+room.code);
   text('l87count',room.players.length+' / '+room.capacity);text('l87rounds',room.rounds?String(room.rounds):'Unlimited');
   text('l87arenaName',window.arena76Name(room.arena));text('l87style',room.style==='manual'?'Manual Battle':'Sim Battle');
   const mine=room.players.find(p=>p.id===service.id),host=room.host===service.id;
