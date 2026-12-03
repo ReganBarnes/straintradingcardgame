@@ -22,7 +22,7 @@ const wss=new WebSocketServer({server,maxPayload:8192});
 const send=(ws,msg)=>{if(ws?.readyState===1&&ws.bufferedAmount<256000)ws.send(JSON.stringify(msg));};
 const broadcast=(r,msg)=>r.players.forEach(p=>send(sockets.get(p.id),msg));
 function state(r){
- return {beast:r.beast,beasts:r.beasts||[],code:r.code,host:r.host,capacity:r.capacity,listed:r.listed,style:r.style,arena:r.arena,rounds:r.rounds,round:r.round,phase:r.phase,career:r.career,winner:r.winner??null,
+ return {beast:r.beast,beasts:r.beasts||[],code:r.code,host:r.host,capacity:r.capacity,listed:r.listed,style:r.style,arena:r.arena,rounds:r.rounds,round:r.round,phase:r.phase,career:r.career,winner:r.winner??null,rewards:r.rewards||null,
   players:r.players.map(({id,name,pick,ready,wins,build})=>({id,name,pick,ready,wins,build}))};
 }
 const roster=r=>broadcast(r,{type:'room',room:state(r)});
@@ -57,7 +57,7 @@ function careerBuild(record){
  const whole=(v,min,max)=>Number.isFinite(v)?Math.min(max,Math.max(min,Math.floor(v))):min;
  const strings=(v,n)=>Array.isArray(v)?v.slice(0,n).filter(s=>typeof s==='string'&&s.length<=80):[];
  return {level:whole(record.level,1,10000),s:Array.from({length:7},(_,i)=>whole(record.s?.[i],1,10)),
-  sw:whole(record.sw,0,14),rw:whole(record.rw??record.sw,0,14),sh:whole(record.sh,0,13),signature:whole(record.signature,0,1),
+  weaponSlotsV2:whole(record.weaponSlotsV2,0,1),sw:whole(record.sw,0,14),rw:whole(record.rw??record.sw,0,14),sh:whole(record.sh,0,13),signature:whole(record.signature,0,1),
   relics:whole(record.relics,0,3),armourOwned:whole(record.armourOwned,0,1023),armourEquipped:whole(record.armourEquipped,0,1023),skills:strings(record.skills,30),loadout:strings(record.loadout,8)};
 }
 function add(r,u,pick,build){
@@ -68,7 +68,7 @@ function add(r,u,pick,build){
 }
 function start(r){
  const engine=simulate(r.players.map(p=>p.pick),{beast:r.beast,wave:r.round+1,style:r.style,builds:r.career?r.players.map(p=>p.build):null});
- r.beasts=engine.beastRoster();r.engine=engine;r.round++;r.phase='battle';r.winner=null;r.frame=null;r.updated=Date.now();r.startTime=Date.now()+1500;
+ r.beasts=engine.beastRoster();r.engine=engine;r.rewards=null;r.round++;r.phase='battle';r.winner=null;r.frame=null;r.updated=Date.now();r.startTime=Date.now()+1500;
  roster(r);r.timer=setInterval(()=>{
   if(Date.now()<r.startTime)return;
   if(r.players.every(p=>!sockets.has(p.id))){
@@ -83,26 +83,29 @@ function start(r){
    if(result.winner===null)return;
    clearInterval(r.timer);r.engine=null;r.phase='result';r.winner=result.winner;if(r.winner>=0){if(r.beast)r.players.forEach(p=>p.wins++);else r.players[r.winner].wins++;}
    r.updated=Date.now();for(const p of r.players)p.ready=false;
-   roster(r);if(r.winner>=0&&!r.beast&&!r.career)record(r).catch(err=>console.error('Rank recording:',err.message));
+   r.rewards=result.eliminations.map((kills,i)=>r.beast?10:kills*25+(i===r.winner?50:0));
+   record(r,result.eliminations);roster(r);
   }catch(err){console.error('Simulation:',err.message);closeRoom(r,'Battle interrupted. Please create another lobby.');}
  },50);
 }
 const outbox=new DatabaseSync(process.env.GLADIATOR_SCORE_DB||'arena-results.sqlite');
 outbox.exec('create table if not exists pending(id text primary key, result text not null)');
 let flushing=false;
-function record(r){
+function record(r,eliminations){
  const id=randomUUID();
- outbox.prepare('insert into pending values(?,?)').run(id,JSON.stringify({match_in:id,players_in:r.players.map(p=>p.id),picks_in:r.players.map(p=>p.pick),winner_in:r.winner}));
- return flush();
+ outbox.prepare('insert into pending values(?,?)').run(id,JSON.stringify({match_in:id,players_in:r.players.map(p=>p.id),picks_in:r.players.map(p=>p.pick),winner_in:r.winner,eliminations_in:eliminations,mode_in:r.beast?'beast':r.career?'career':'ranked'}));
+ flush().catch(err=>console.error('Reward recording:',err.message));
 }
 async function flush(){
  if(flushing||!process.env.GLADIATOR_SCORE_KEY)return;
  flushing=true;
  try{
   for(const row of outbox.prepare('select * from pending order by rowid limit 30').all()){
-   const res=await fetch(project+'/rest/v1/rpc/gladiator_live_result',{method:'POST',headers:{apikey,'Content-Type':'application/json'},body:JSON.stringify({...JSON.parse(row.result),key_in:process.env.GLADIATOR_SCORE_KEY}),signal:AbortSignal.timeout(10000)});
+   const payload=JSON.parse(row.result);
+   const res=await fetch(project+'/rest/v1/rpc/'+(payload.mode_in?'gladiator_round_result':'gladiator_live_result'),{method:'POST',headers:{apikey,'Content-Type':'application/json'},body:JSON.stringify({...payload,key_in:process.env.GLADIATOR_SCORE_KEY}),signal:AbortSignal.timeout(10000)});
    if(!res.ok)throw Error('Score service returned '+res.status);
    outbox.prepare('delete from pending where id=?').run(row.id);
+   for(const id of payload.players_in)send(sockets.get(id),{type:'rewardsSaved'});
   }
  }finally{flushing=false;}
 }

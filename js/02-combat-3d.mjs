@@ -315,20 +315,21 @@ function removeForge(m){if(m.forgeHands)for(const group of Object.values(m.forge
 function equipment(m,a){
  const w=m.w;if(isBeast(w))return;
  const ci=characterIds.indexOf(w.characterId);if(ci<0){baseEquipment(m);return;}
+ const drawn=!!(a?.attack>0&&rangedWeaponMove(a.move)&&!a.move?.groundSmash);
  const sw=w.sw,rw=rangedRank(w),sh=w.sh,weapon=sw-5,shield=sh-(defenceGear(w).length-10);
- try{w.sw=Math.min(sw,4);w.sh=Math.min(sh,defenceGear(w).length-11);baseEquipment(m);}finally{w.sw=sw;w.sh=sh;}
+ try{w.sw=Math.min(drawn&&legacyRanged(w)?rw:sw,4);w.sh=Math.min(sh,defenceGear(w).length-11);baseEquipment(m);}finally{w.sw=sw;w.sh=sh;}
  const key=[ci,sw,rw,sh,w.signature].join('/');
  if(m.forgeKey!==key){
   removeForge(m);m.forgeKey=key;
   const hands=m.forgeHands={};
-  for(const [kind,tier,hand,socket] of [['melee',weapon,m.hand,m.gripSockets?.right],['ranged',Math.max(0,rw-5),m.hand,m.gripSockets?.right],['shield',shield,m.off,m.gripSockets?.left]]){
+  for(const [kind,tier,hand,socket] of [['melee',weapon,m.hand,m.gripSockets?.right],['ranged',legacyRanged(w)?rw-5:Math.max(0,rw-5),m.hand,m.gripSockets?.right],['shield',shield,m.off,m.gripSockets?.left]]){
    if(tier<0||!hand)continue;
    const g=hands[kind]=forgeModel(ci,tier,kind);hand.add(g);
    if(socket){g.position.copy(socket.center);g.quaternion.copy(socket.q);}
    if(kind==='shield'){g.position.z+=.05;g.rotateY(Math.PI/2);}
   }
  }
- const drawn=!!(a?.attack>0&&rangedWeaponMove(a.move)&&!a.move?.groundSmash);
+
  const hands=m.forgeHands;
  if(hands.melee)hands.melee.visible=!drawn;if(hands.ranged)hands.ranged.visible=drawn&&!(a?.spearAway>0&&a.move?.throwSpear);if(hands.shield)hands.shield.visible=true;
  const replaceWeapon=drawn?!!hands.ranged?.children.length:!!hands.melee?.children.length,replaceShield=!!hands.shield?.children.length;

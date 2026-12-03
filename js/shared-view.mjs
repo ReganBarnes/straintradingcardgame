@@ -51,8 +51,8 @@ export async function playSharedBattle(match,serverSample,leave){
    running=false;
    const won=replay.winner;
    title.textContent=match.names[won]+' wins';
-   info.textContent=W[won].n+' · 100 XP and 100 gold. Runner-up · 75 XP and 75 gold.';
-   exit.hidden=false;return;
+   info.textContent=W[won].n+' · 75 XP and 75 gold.';
+   window.gladiatorSyncPayouts?.();exit.hidden=false;return;
   }
   info.textContent=window.modelLoadFailed?'3D could not load. Refresh to rejoin.':!window.modelReady?'Loading gladiators...':seconds<0?'Starts in '+Math.ceil(-seconds):W.map((w,i)=>match.names[i]+' · '+Math.ceil(fighters[i].hp)+' HP').join('  /  ');
   requestAnimationFrame(paint);

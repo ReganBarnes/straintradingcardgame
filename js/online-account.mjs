@@ -1,4 +1,4 @@
-import {installArena} from './live-arena.mjs?v=ranged-roles-1';
+import {installArena} from './live-arena.mjs?v=arena-payouts-1';
 // Development Supabase project. This key is intended for use in the browser.
 const projectUrl = 'https://wyvlchgymdgdpgizyedv.supabase.co';
 const publishableKey = 'sb_publishable_7z9YaXGbqMbvo-kHRQyUTA_mix4G3M4';
@@ -83,13 +83,33 @@ function localChoices(){
  select.replaceChildren(...loadCareers().accounts.map(a=>new Option(a.displayName,a.id)));
  if([...select.options].some(o=>o.value===previous))select.value=previous;
 }
+let rewardOwner=null,rewardTotals={};
+function applyOnlineCredit(account){
+ if(!rewardOwner||accountKey(account.displayName)!==accountKey(rewardOwner.name))return;
+ for(const [fighter,total] of Object.entries(rewardTotals)){
+  if(!characterIds.includes(fighter)||!Number.isSafeInteger(total)||total<=0)continue;
+  const w=account.characters[fighter]??=careerSnapshot(Object.assign(make(0,account.displayName),{characterId:fighter}));
+  const delta=total-(w.arenaCredit||0);if(delta<=0)continue;
+  w.arenaCredit=total;w.xp+=delta;w.gold+=delta;
+  while(w.xp>=w.level*(w.level+1)*25){w.level++;w.points++;}
+ }
+}
+window.gladiatorApplyOnlineCredit=applyOnlineCredit;
+async function syncPayouts(){
+ const who=identity;if(!who||!client)return;
+ const {data,error}=await client.rpc('gladiator_battle_rewards');if(error||identity?.id!==who.id||!data)return;
+ rewardOwner=who;rewardTotals=data.fighters||{};
+ if(Object.values(rewardTotals).some(n=>n>0)){careerAccount(who.name,true);writeCareers(loadCareers());}
+ el('rankedRewards').textContent='Online battles: '+data.matches+' · '+data.xp+' XP · '+data.gold+' gold';
+}
+window.gladiatorSyncPayouts=()=>syncPayouts().catch(()=>{});
 async function refresh(next){
  const version=++sequence;session=next;backup=null;loaded=false;
  el('cloudSigned').hidden=!next;el('cloudLogin').hidden=!!next;
  el('cloudIdentity').textContent=next?.user.email||'';
  el('rankedRewards').textContent='';
  el('cloudSlot').textContent='';status('');controls();
- if(!next||identity?.id!==next.user.id){identity=null;window.gladiatorIdentity=null;}
+ if(!next||identity?.id!==next.user.id){identity=null;rewardOwner=null;rewardTotals={};window.gladiatorIdentity=null;}
  el('claimName').hidden=true;
  if(!next){el('passwordForm').reset();el('passwordSettings').open=false;return;}
  let name=await lookupName(next.user),nameMessage='';
@@ -98,9 +118,7 @@ async function refresh(next){
  }
  if(version!==sequence)return;
  showIdentity(next.user,name);
- client.rpc('gladiator_battle_rewards').then(({data,error})=>{
-  if(version===sequence&&!error&&data)el('rankedRewards').textContent='Online battles: '+data.matches+' · '+data.xp+' XP · '+data.gold+' gold';
- });
+ await syncPayouts();if(version!==sequence)return;
  localChoices();status('Loading your private backup…');
  const {data,error}=await client.from('gladiator_cloud_saves').select('revision,updated_at,portable').eq('owner_id',next.user.id).maybeSingle();
  if(version!==sequence)return;
@@ -404,7 +422,7 @@ async function watchBattle(id){
   const {data,error}=await client.rpc('gladiator_watch_battle',{id_in:id});
   const received=performance.now();
   if(error||!data)throw Error('Could not load your battle. Reopen the lobby to retry.');
-  const {playSharedBattle}=await import('./shared-view.mjs?v=ranged-roles-1');
+  const {playSharedBattle}=await import('./shared-view.mjs?v=arena-payouts-1');
   await playSharedBattle(data,(sent+received)/2,async()=>{
    const {error}=await client.rpc('gladiator_exit_battle',{id_in:id});if(error)throw error;
   });

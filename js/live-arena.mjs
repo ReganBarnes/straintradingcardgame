@@ -36,8 +36,8 @@ export function installArena(getSession,login,getCloudCareer){
  function buildFor(pick){
   const a=profile();
   const r=a?.characters?.[pick];if(!r||field('career').value!=='career')return null;
-  const {level,s,sw,rw,sh,relics,armourOwned,armourEquipped,skills,signature,loadout}=r;
-  return {level,s,sw,rw,sh,relics,armourOwned,armourEquipped,skills,signature,loadout};
+  const {level,s,sw,rw,weaponSlotsV2,sh,relics,armourOwned,armourEquipped,skills,signature,loadout}=r;
+  return {level,s,sw,rw,weaponSlotsV2,sh,relics,armourOwned,armourEquipped,skills,signature,loadout};
  }
  const conf={...defaults,preferredFighter,profileName:()=>profile()?.displayName||'',previewRecord:buildFor,taken:[],guest:false,notice:'',step(key,d){if(this.guest)return;this[key]=key==='capacity'?Math.max(2,Math.min(8,this.capacity+d)):rounds[Math.max(0,Math.min(rounds.length-1,rounds.indexOf(this.rounds)+d))];quickRender();},async confirm(pick){
   if(this.pending)return;this.pending=true;
@@ -60,6 +60,7 @@ export function installArena(getSession,login,getCloudCareer){
     if(m.request&&requests.has(m.request)){const pending=requests.get(m.request);requests.delete(m.request);m.type==='error'?pending.reject(Error(m.message)):pending.resolve(m);}
     if(m.type==='error'){svc.notice=m.message;if(!authenticatedUser)reject(Error(m.message));}
     if(m.type==='room')receive(m.room);
+    if(m.type==='rewardsSaved')window.gladiatorSyncPayouts?.();
     if(m.type==='left'){clear();frontPage('home');}
     if(m.type==='frame'&&svc.room?.phase==='battle')paint(m);
    };
@@ -100,7 +101,7 @@ export function installArena(getSession,login,getCloudCareer){
   for(const beast of r.beasts||[]){if(!W[beast.id]){const w=Object.assign(make(beast.id,'',beast.n),beast);W.push(w);fighters.push({w,x:480,y:275,hp:w.beastHP,max:w.beastHP,heading:0,phase:0});}}
   if(r.phase==='result'){
    running=false;resetManual();cancelAnimationFrame(loop);
-   const won=r.players[r.winner];$('liveBattleStatus').textContent=(r.beast?(won?'Party cleared wave ':'Party fell on wave ')+r.round:won?won.name+' wins round '+r.round:'Round '+r.round+' ended in a draw')+' · '+r.players.map(p=>p.name+' '+p.wins).join(' / ')+' · '+(r.career?'Career battle':!won?'No ranked reward':won.id===svc.id?'30 XP · 18 gold':'12 XP · 6 gold');
+   const won=r.players[r.winner];$('liveBattleStatus').textContent=(r.beast?(won?'Party cleared wave ':'Party fell on wave ')+r.round:won?won.name+' wins round '+r.round:'Round '+r.round+' ended in a draw')+' · '+r.players.map(p=>p.name+' '+p.wins).join(' / ')+' · '+(r.rewards?('+'+r.rewards[r.players.findIndex(p=>p.id===svc.id)]+' gold and XP · '+(window.gladiatorIdentity?.name||svc.room.players.find(p=>p.id===svc.id)?.name)+' career'):'Round complete');
    $('liveArenaNext').textContent=r.beast?'Next wave':'Next round';$('liveArenaExit').hidden=false;$('liveArenaNext').hidden=r.host!==svc.id||r.beast&&!won||!!r.rounds&&r.round>=r.rounds;
   }
  }
