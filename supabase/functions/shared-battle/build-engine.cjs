@@ -12,7 +12,7 @@ for(const st of ast.body){
  if(st.type==='ExpressionStatement'&&['startAttack','strike'].includes(st.expression.left?.name))put(st.expression.left.name,st,src.slice(st.start,st.end));
 }
 // Presentation callbacks are supplied by the server adapter. Retain the V86 combat decorators.
-const skip=new Set(['draw','finish','render','setScreen','syncManualHUD','requestAnimationFrame','prepareManual','startBattleIntro','tone','note','advanceBeastEntry','setupBeastWave','positionBeastWave','startBattleIntro','window','performance']);
+const skip=new Set(['draw','finish','render','setScreen','syncManualHUD','requestAnimationFrame','prepareManual','startBattleIntro','tone','note','advanceBeastEntry','setupBeastWave','positionBeastWave','startBattleIntro','window','performance','tellManual']);
 const keep=new Set();
 function visit(node,parent={},key=''){
  if(!node||typeof node!=='object')return;
@@ -23,7 +23,7 @@ function visit(node,parent={},key=''){
  for(const [k,v] of Object.entries(node))if(Array.isArray(v))v.forEach(x=>visit(x,node,k));else if(v&&typeof v==='object')visit(v,node,k);
 }
 function include(name){if(!defs.has(name)||keep.has(name)||skip.has(name))return;keep.add(name);for(const i of items.filter(x=>x.name===name))visit(i.node);}
-['beginBattle','step','make','fighterNames','characterIds','running','fighters','last','W','order','particles','greenHits','magicImpacts','finishDelay'].forEach(include);
+['activateMove','manualDefend','cycleManualTarget','beginBattle','step','make','fighterNames','characterIds','running','fighters','last','W','order','particles','greenHits','magicImpacts','finishDelay'].forEach(include);
 let out=items.filter(x=>keep.has(x.name)).map(x=>x.code).join('\n');
 
 const target=path.join(__dirname,'engine.mjs');

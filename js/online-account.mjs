@@ -1,3 +1,4 @@
+import {installArena} from './live-arena.mjs';
 // Development Supabase project. This key is intended for use in the browser.
 const projectUrl = 'https://wyvlchgymdgdpgizyedv.supabase.co';
 const publishableKey = 'sb_publishable_7z9YaXGbqMbvo-kHRQyUTA_mix4G3M4';
@@ -8,14 +9,19 @@ panel.setAttribute('aria-labelledby','cloudHeading');
 panel.innerHTML = `<h2 id="cloudHeading">Online account</h2>
 <form id="cloudLogin"><label>Email <input name="email" type="email" autocomplete="email" required></label>
 <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
-<button value="login">Sign in</button> <button value="register">Sign up</button>
+<label id="signupName" hidden>Permanent account name <input name="accountName" autocomplete="nickname" minlength="2" maxlength="24"></label>
+<label id="signupConfirm" hidden>Confirm password <input name="confirmation" type="password" autocomplete="new-password"></label>
+<div class="accountActions"><button value="login">Sign in</button> <button type="button" id="signupMode">Sign up</button><button value="register" hidden>Create account</button><button type="button" id="loginMode" hidden>Back to sign in</button></div>
+<button type="button" id="resendSignup" hidden>Resend confirmation email</button>
 <button type="button" id="passwordReset">Set or reset my password</button>
 <button type="button" id="cloudLink">Email me a sign-in link</button></form>
 <section id="cloudSigned" hidden><p id="cloudIdentity"></p><p id="rankedRewards"></p>
+<form id="claimName" hidden><label>Permanent account name <input name="accountName" autocomplete="nickname" minlength="2" maxlength="24" required></label><button>Save account name</button></form>
 <details id="passwordSettings"><summary>Set or change password</summary>
 <form id="passwordForm"><label>New password <input name="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
 <label>Confirm new password <input name="confirmPassword" type="password" autocomplete="new-password" required></label>
-<button type="submit">Save password</button></form></details>
+<label id="passwordCode" hidden>Email verification code <input name="nonce" inputmode="numeric" autocomplete="one-time-code"></label>
+<button type="submit">Save password</button><button type="button" id="resendCode" hidden>Send another code</button></form></details>
 <label>Local career <select id="cloudLocal"></select></label>
 <button id="cloudWrite">Back up career</button>
 <p id="cloudSlot"></p><button id="cloudRestore">Restore a local copy</button>
@@ -29,6 +35,40 @@ const el=id=>panel.querySelector('#'+id);
 let client, session, backup, sequence=0, busy=false, loaded=false;
 const emailLinkType=new URLSearchParams(location.hash.slice(1)).get('type');
 let passwordSetup=emailLinkType==='recovery'||emailLinkType==='magiclink';
+let identity=null, registering=false;
+const redirectTo='https://papaherb.co.uk/';
+function signupMode(on){
+ registering=on;
+ const f=el('cloudLogin');
+ for(const field of ['accountName','confirmation']){
+  f.elements[field].required=on;f.elements[field].disabled=!on;
+ }
+ el('signupName').hidden=el('signupConfirm').hidden=!on;
+ f.querySelector('[value=login]').hidden=el('signupMode').hidden=on;
+ f.querySelector('[value=register]').hidden=el('loginMode').hidden=!on;
+ f.elements.password.autocomplete=on?'new-password':'current-password';
+ f.elements.password.minLength=on?8:0;
+ el('resendSignup').hidden=true;status('');
+}
+el('signupMode').onclick=()=>signupMode(true);
+el('loginMode').onclick=()=>signupMode(false);
+async function lookupName(user){
+ const {data,error}=await client.from('gladiator_account_names').select('account_name').eq('player_id',user.id).maybeSingle();
+ if(error)throw error;
+ return data?.account_name||'';
+}
+async function claim(user,name){
+ const {error}=await client.from('gladiator_account_names').insert({account_name:name.trim()});
+ if(error&&error.code!=='23505')throw error;
+ const saved=await lookupName(user);
+ if(!saved)throw Error('That account name is already taken. Choose another.');
+ return saved;
+}
+function showIdentity(user,name){
+ identity=name?{id:user.id,name}:null;window.gladiatorIdentity=identity;
+ el('claimName').hidden=!!name;
+ el('cloudIdentity').textContent=name?name+' · '+user.email:user.email;
+}
 function status(text){el('cloudStatus').textContent=text;}
 function controls(){
  const local=el('cloudLocal');
@@ -49,7 +89,15 @@ async function refresh(next){
  el('cloudIdentity').textContent=next?.user.email||'';
  el('rankedRewards').textContent='';
  el('cloudSlot').textContent='';status('');controls();
+ if(!next||identity?.id!==next.user.id){identity=null;window.gladiatorIdentity=null;}
+ el('claimName').hidden=true;
  if(!next){el('passwordForm').reset();el('passwordSettings').open=false;return;}
+ let name=await lookupName(next.user),nameMessage='';
+ if(!name&&next.user.user_metadata?.signup_name){
+  try{name=await claim(next.user,next.user.user_metadata.signup_name);}catch(e){nameMessage=e.message;}
+ }
+ if(version!==sequence)return;
+ showIdentity(next.user,name);
  client.rpc('gladiator_battle_rewards').then(({data,error})=>{
   if(version===sequence&&!error&&data)el('rankedRewards').textContent='Online battles: '+data.matches+' · '+data.xp+' XP · '+data.gold+' gold';
  });
@@ -59,7 +107,7 @@ async function refresh(next){
  if(error){status('Could not load your backup. Reopen this panel to retry.');return;}
  backup=data;loaded=true;
  el('cloudSlot').textContent=data?'Cloud backup: '+data.portable.accountName+' · '+new Date(data.updated_at).toLocaleString():'No cloud backup yet.';
- status('Private career backups include your saved fighters and career progress. Active battles are saved on this device.');controls();
+ status(nameMessage||(!name?'Choose your permanent online account name.':'Private career backups include your saved fighters and career progress. Active battles are saved on this device.'));controls();
 }
 let loading;
 async function connect(){
@@ -77,7 +125,7 @@ async function connect(){
   if(roomUser&&roomUser!==next?.user.id){
    clearInterval(pollTimer);roomUser=null;drawRoom(null);roomPanel.close();
   }
-  if(next?.user.id!==session?.user.id){sequence++;backup=null;loaded=false;controls();setTimeout(()=>refresh(next).catch(e=>status(e.message)),0);}
+  if(!busy&&!welcome&&next?.user.id!==session?.user.id){sequence++;backup=null;loaded=false;controls();setTimeout(()=>refresh(next).catch(e=>status(e.message)),0);}
  });
 }
 async function run(fn){
@@ -88,15 +136,26 @@ async function run(fn){
 }
 open.onclick=()=>{panel.showModal();run(async()=>{status('Connecting…');await connect();const {data,error}=await client.auth.getSession();if(error)throw error;await refresh(data.session);});};
 el('cloudClose').onclick=()=>panel.close();
-panel.addEventListener('close',()=>{el('cloudLogin').elements.password.value='';el('passwordForm').reset();el('passwordSettings').open=false;});
-el('cloudLogin').onsubmit=e=>{e.preventDefault();const register=e.submitter?.value==='register';run(async()=>{
+panel.addEventListener('close',()=>{signupMode(false);el('cloudLogin').reset();resetCode();el('passwordForm').reset();el('passwordSettings').open=false;});
+el('cloudLogin').onsubmit=e=>{e.preventDefault();const register=registering;run(async()=>{
  const form=el('cloudLogin'), details={email:form.elements.email.value.trim(),password:form.elements.password.value};
- const {data,error}=register?await client.auth.signUp({...details,options:{emailRedirectTo:'https://papaherb.co.uk/'}}):await client.auth.signInWithPassword(details);
- if(error){if(!register&&error.code==='invalid_credentials')throw Error('Email or password was incorrect. Choose “Set or reset my password” if you need a password.');throw error;}form.elements.password.value='';
- if(data.session){await refresh(data.session);if(welcome){panel.close();await resumeSharedBattle();}}
- else status('Check your inbox to confirm your account once. After that, choose Sign in with the password you entered.');
+ if(register&&(details.password!==form.elements.confirmation.value||form.elements.accountName.value.trim().length<2))throw Error('Enter an account name of at least two characters and make sure both passwords match.');
+ const {data,error}=register?await client.auth.signUp({...details,options:{emailRedirectTo:redirectTo,data:{signup_name:form.elements.accountName.value.trim()}}}):await client.auth.signInWithPassword(details);
+ if(error){if(error.code==='email_not_confirmed')el('resendSignup').hidden=false;if(!register&&error.code==='invalid_credentials')throw Error('Email or password was incorrect. Choose “Set or reset my password” if you need a password.');throw error;}form.elements.password.value='';
+ if(data.session){await refresh(data.session);if(welcome&&identity){panel.close();await resumeSharedBattle();}}
+ else {signupMode(false);el('resendSignup').hidden=false;status('Check your inbox to confirm a new account once. If you already registered, use Sign in or Set or reset my password.');}
 });};
-el('cloudSignOut').onclick=()=>run(async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;await refresh(null);});
+el('resendSignup').onclick=()=>run(async()=>{
+ const field=el('cloudLogin').elements.email;if(!field.reportValidity())return;
+ const {error}=await client.auth.resend({type:'signup',email:field.value.trim(),options:{emailRedirectTo:redirectTo}});
+ if(error)throw error;status('Confirmation requested. Check your inbox and spam folder.');
+});
+el('claimName').onsubmit=e=>{e.preventDefault();run(async()=>{
+ const user=session.user,name=await claim(user,el('claimName').elements.accountName.value);
+ showIdentity(user,name);status('Account name saved.');
+ if(welcome&&!passwordSetup){panel.close();await resumeSharedBattle();}
+});};
+el('cloudSignOut').onclick=()=>run(async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;liveArena?.close();await refresh(null);});
 el('cloudWrite').onclick=()=>run(async()=>{
  const user=session?.user.id, a=loadCareers().accounts.find(a=>a.id===el('cloudLocal').value);
  if(!a||!user||!loaded)return;
@@ -131,7 +190,7 @@ el('cloudRestore').onclick=()=>run(async()=>{
 const roomPanel=document.createElement('dialog');
 roomPanel.id='cloudRoom';roomPanel.setAttribute('aria-labelledby','roomHeading');
 roomPanel.innerHTML=`<h2 id="roomHeading">Online lobby</h2>
-<form id="roomForm"><label>Player name <input name="nickname" autocomplete="nickname" maxlength="24" required></label>
+<form id="roomForm"><label>Player name <input name="nickname" readonly></label>
 <label id="hostCodeChoice">Room code (optional)<input name="customCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 digits, or leave blank"></label>
 <label id="publicChoice"><input type="checkbox" name="listed"> Show in public games</label>
 <button id="roomSubmit">Host game</button></form>
@@ -152,7 +211,11 @@ function drawRoom(next){
  roomEl('publicChoice').hidden=!!pendingCode;roomEl('roomSubmit').textContent=pendingCode?'Join game':'Host game';
  if(!room)return;
  roomEl('roomCode').textContent='Lobby '+room.code+' · '+room.players.length+'/2';
- roomEl('roomPlayers').replaceChildren(...room.players.map(p=>{const row=document.createElement('li');row.textContent=p.name+(p.host?' (host)':'')+' · '+(p.ready?'Ready':'Choosing');return row;}));
+ roomEl('roomPlayers').replaceChildren(...room.players.map(p=>{
+  const row=document.createElement('li'),name=document.createElement('strong'),state=document.createElement('span');
+  name.textContent=p.name+(p.host?' (host)':'');state.textContent=p.ready?'Ready':'Choosing';
+  row.dataset.ready=String(p.ready);row.append(name,document.createTextNode(' · '),state);return row;
+ }));
  roomEl('roomReady').textContent=room.players.find(p=>p.self)?.ready?'Cancel ready':'Ready';
  if(!battleInfo)roomMessage('Checking gladiator selection...');
 }
@@ -201,33 +264,37 @@ async function currentUser(){
 async function showRoom(code){
  const user=await currentUser();
  if(!user){open.click();return {ok:false,message:'Sign in under Online account, then try again.'};}
+ const accountName=await lookupName(user);
+ if(!accountName){open.click();return {ok:false,message:'Choose your permanent account name in Online account first.'};}
  pendingCode=code;roomUser=user.id;roomVersion++;roomEl('roomError').hidden=true;drawRoom(null);roomMessage('Checking your lobby...');
  roomEl('roomForm').hidden=true;roomPanel.showModal();
  const previous=await roomRpc('resume');
  if(previous){drawRoom(previous);startRoomPolling();return {ok:!code||previous.code===code,message:code&&previous.code!==code?'Leave your current lobby first.':''};}
- drawRoom(null);roomMessage('');roomEl('roomForm').elements.nickname.value=sessionStorage.getItem('gladiator-name-'+user.id)||'';
- return {ok:false,message:'Enter your player name to join the shared lobby.'};
+ drawRoom(null);roomMessage('');roomEl('roomForm').elements.nickname.value=accountName;
+ return {ok:false,message:'Confirm to enter the shared lobby.'};
 }
 roomEl('roomForm').onsubmit=e=>{e.preventDefault();runRoom(async()=>{
  const f=e.currentTarget||roomEl('roomForm'),name=f.elements.nickname.value.trim();if(!name)return;
  const next=await roomRpc(pendingCode?'join':'create',{room_code:pendingCode||f.elements.customCode.value||null,player_name:name,public_listing:!pendingCode&&f.elements.listed.checked});
- sessionStorage.setItem('gladiator-name-'+roomUser,name);drawRoom(next);startRoomPolling();
+ drawRoom(next);startRoomPolling();
 });};
 roomEl('roomReady').onclick=()=>runRoom(async()=>{drawRoom(await roomRpc('ready',{is_ready:!room.players.find(p=>p.self)?.ready}));await syncBattle();});
 roomEl('roomLeave').onclick=()=>runRoom(async()=>{await roomRpc('leave');clearInterval(pollTimer);drawRoom(null);roomPanel.close();frontPage('home');});
 roomEl('roomClose').onclick=()=>roomPanel.close();
 roomPanel.addEventListener('cancel',e=>{if(room)e.preventDefault();});
 roomPanel.addEventListener('close',()=>{clearInterval(pollTimer);});
+const liveArena=installArena(async()=>{await connect();const {data,error}=await client.auth.getSession();if(error)throw error;return data.session;},()=>open.click());
 const onlineHost=document.querySelector('[data-host-mode="online"]');
 onlineHost.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();
- showRoom(null).catch(err=>{if(!roomPanel.open)roomPanel.showModal();roomEl('roomClose').hidden=false;roomMessage(err.message);});
+ (liveArena?liveArena.setup(null):showRoom(null)).catch(err=>{if(!roomPanel.open)roomPanel.showModal();roomEl('roomClose').hidden=false;roomMessage(err.message);});
 },true);
 window.setPapaherbOnlineProvider84({
  async listPublicGames(){
   if(!await currentUser()){const e=new Error('Sign in under Online account to see lobbies.');e.code='LOGIN_REQUIRED';throw e;}
-  const {data,error}=await client.rpc('gladiator_public_rooms');if(error)throw error;return data;
+  const {data,error}=await client.rpc('gladiator_public_rooms');if(error)throw error;if(!liveArena)return data;
+  try{return [...await liveArena.list(),...data];}catch(error){if(data?.length)return data;throw error;}
  },
- joinGame:showRoom
+ joinGame:async code=>(liveArena&&await liveArena.setup(code))||showRoom(code)
 });
 
 let welcome=false;
@@ -238,12 +305,22 @@ el('passwordReset').onclick=()=>run(async()=>{
  if(error)throw error;
  status('If this email has an account, open the password setup link in your inbox and choose a new password.');
 });
+function resetCode(){el('passwordCode').hidden=el('resendCode').hidden=true;el('passwordForm').elements.nonce.required=false;el('passwordForm').elements.nonce.value='';}
+async function sendPasswordCode(){
+ const {error}=await client.auth.reauthenticate();if(error)throw error;
+ el('passwordCode').hidden=el('resendCode').hidden=false;
+ const input=el('passwordForm').elements.nonce;input.required=true;input.value='';input.focus();
+ status('Enter the verification code emailed to you, then choose Save password.');
+}
+el('resendCode').onclick=()=>run(sendPasswordCode);
 el('passwordForm').onsubmit=e=>{e.preventDefault();run(async()=>{
  const form=el('passwordForm');
  if(form.elements.newPassword.value!==form.elements.confirmPassword.value)throw Error('The two passwords must match.');
- const {error}=await client.auth.updateUser({password:form.elements.newPassword.value});
+ const nonce=form.elements.nonce.value.trim();
+ const {error}=await client.auth.updateUser({password:form.elements.newPassword.value,...(nonce?{nonce}:{})});
+ if(error?.code==='reauthentication_needed'){await sendPasswordCode();return;}
  if(error)throw error;
- passwordSetup=false;form.reset();el('passwordSettings').open=false;
+ passwordSetup=false;resetCode();form.reset();el('passwordSettings').open=false;
  status('Password saved. Next time, enter your email and password and choose Sign in.');
 });};
 el('cloudLink').onclick=()=>run(async()=>{
@@ -260,7 +337,7 @@ panel.addEventListener('close',()=>{
 });
 async function showWelcome(){
  welcome=true;
- el('cloudHeading').textContent='Welcome to Papaherb Gladiators';
+ el('cloudHeading').textContent='Sign in or sign up';
  el('cloudClose').textContent='Play offline';
  panel.showModal();
  controls();
@@ -273,7 +350,7 @@ async function showWelcome(){
     await refresh(data.session);el('cloudHeading').textContent='Set your password';el('cloudClose').textContent='Continue to game';
     el('passwordSettings').open=true;el('passwordForm').elements.newPassword.focus();
     status('Choose a password to use for future sign-ins.');
-   }else{panel.close();await refresh(data.session);await resumeSharedBattle();}
+   }else{await refresh(data.session);if(identity){panel.close();await resumeSharedBattle();}}
   }
  }catch(error){status(error.message);}
  finally{controls();}
@@ -310,6 +387,7 @@ roomEl('startShared').onclick=()=>runRoom(async()=>{
  await watchBattle(data.match);
 });
 async function resumeSharedBattle(){
+ if(liveArena&&await liveArena.resume())return;
  const {data,error}=await client.rpc('gladiator_watch_battle');
  if(!error&&data?.id)await watchBattle(data.id);
 }
@@ -328,7 +406,7 @@ async function watchBattle(id){
   watching=id;roomPanel.close();panel.close();
  }finally{launching=false;}
 }
-showWelcome();
+signupMode(false);showWelcome();
 
 window.gladiatorRankings=async function(tab){
  if(!await currentUser())throw Error('Sign in to view online rankings.');

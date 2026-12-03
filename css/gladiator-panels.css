@@ -1,0 +1,172 @@
+/* Utility screens share the illustrated lobby's unlettered frame and code plate.
+   The illustrated stages keep their own layout, assets and controls. */
+:is(#cloudAccount,#cloudRoom,#fullscreenHelp,#frontSaves,#sharedPlayback) {
+  --parchment:#fff1ce; --gold:#f5d188; --muted:#d8c7aa;
+  --plaque:url("../assets/interface/9e9eba49475c8cf96640.webp");
+  --board:url("../assets/interface/d1c4ad3dae486830a96a.webp");
+  --crest:url("../assets/interface/de81dd2181608c0449ef.webp");
+  color:var(--parchment);
+}
+dialog:is(#cloudAccount,#cloudRoom,#fullscreenHelp) {
+  box-sizing:border-box; width:min(30rem,calc(100vw - 1.5rem)); max-width:none;
+  max-height:calc(100dvh - 1.5rem); margin:auto; overflow:auto; overscroll-behavior:contain;
+  padding:clamp(1rem,3vw,1.8rem); border:10px solid #926633;
+  border-image:var(--board) 20 16 16 / 12px stretch;
+  border-radius:13px; background:radial-gradient(ellipse at 50% 0,#513225,transparent 65%),linear-gradient(135deg,#302321,#191719);
+  box-shadow:0 18px 60px #100b08d9; scrollbar-color:#95734c #251d18;
+  font:400 1rem/1.4 Georgia,serif; text-align:left;
+}
+dialog:is(#cloudAccount,#cloudRoom,#fullscreenHelp)::backdrop {background:#110d12af;backdrop-filter:blur(3px);}
+dialog:is(#cloudAccount,#cloudRoom)::before {
+  content:""; display:block; width:clamp(7rem,17vw,10rem); aspect-ratio:526/208;
+  margin:-.2rem auto .5rem; background:var(--crest) center / contain no-repeat;
+}
+dialog:is(#cloudAccount,#cloudRoom,#fullscreenHelp) h2,#frontSaves h2 {
+  margin:0 0 .95rem; text-align:center; color:var(--parchment);
+  font:bold clamp(1.4rem,3vw,1.8rem)/1.15 Georgia,serif; text-shadow:0 2px 2px #130b09;
+}
+:is(#cloudAccount,#cloudRoom,#fullscreenHelp,#frontSaves) :is(p,small,label,#saveStatus) {
+  font-family:system-ui,sans-serif; line-height:1.45;
+}
+:is(#cloudAccount,#cloudRoom,#fullscreenHelp,#frontSaves) :is(input:not([type=checkbox],[type=file]),select) {
+  display:block; box-sizing:border-box; width:100%; max-width:100%; margin:.25rem 0 0;
+  min-height:44px; padding:.55rem .75rem; border:1px solid #a47c49;
+  background:#161416; box-shadow:inset 0 2px 5px #0008;
+  border-radius:5px; color:#fff5df; font:1rem/1.35 system-ui,sans-serif; color-scheme:dark;
+}
+:is(#cloudAccount,#cloudRoom,#frontSaves) label:not([hidden]) {display:block;margin:.6rem 0;color:var(--gold);font-size:.94rem;font-weight:650;}
+:is(#cloudAccount,#cloudRoom,#fullscreenHelp,#frontSaves,#sharedPlayback) button,
+#account91 #cloudOpen {
+  box-sizing:border-box; min-height:42px; padding:.55rem 1rem; margin:.2rem 0;
+  border:1px solid #b2834d; border-radius:6px; box-shadow:inset 0 1px #ffe0a94a,0 2px 3px #0005;
+  background:linear-gradient(#60432f,#35241d 58%,#40291d);
+  color:#ffedbf; font:700 1rem/1.18 Georgia,serif; text-shadow:0 1px 2px #160a08;
+  cursor:pointer; touch-action:manipulation;
+}
+:is(#cloudAccount,#cloudRoom,#fullscreenHelp,#frontSaves,#sharedPlayback) button:hover:not(:disabled),
+#account91 #cloudOpen:hover {filter:brightness(1.16);}
+:is(#cloudAccount,#cloudRoom,#fullscreenHelp,#frontSaves,#sharedPlayback) :focus-visible,
+#account91 #cloudOpen:focus-visible {outline:3px solid #ffe19c;outline-offset:2px;}
+:is(#cloudAccount,#cloudRoom,#frontSaves) :disabled {opacity:.55;cursor:default;}
+:is(#cloudAccount,#cloudRoom) :is(.accountActions button,#roomSubmit,#roomReady,#startShared,#passwordForm button),
+#fullscreenHelp button,#sharedPlayback button {
+  border-color:#e0ba66;background:linear-gradient(#4e8233,#284f20 58%,#345923);
+  color:#fff4d4;
+}
+#cloudAccount .accountActions {display:grid;grid-template-columns:1fr 1fr;gap:.65rem;margin:.85rem 0 .45rem;}
+#cloudAccount #cloudLogin button[value=register] {background:linear-gradient(#824033,#561c18 58%,#64241c);}
+#cloudAccount :is(#passwordReset,#cloudLink) {
+  display:block;width:100%;min-height:36px;margin:0;padding:.35rem;border:0;box-shadow:none;
+  background:none;color:#f1d198;font:600 .9rem/1.35 system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;
+}
+:is(#cloudAccount,#cloudRoom) :is(#cloudClose,#roomClose) {display:block;margin:.6rem auto 0;min-width:9rem;}
+#cloudAccount details {margin:.75rem 0;border-block:1px solid #95744888;padding:.5rem 0;}
+#cloudAccount summary {min-height:32px;align-content:center;color:var(--gold);cursor:pointer;}
+#cloudAccount :is(#cloudIdentity,#rankedRewards) {margin:.3rem 0;text-align:center;overflow-wrap:anywhere;}
+#cloudAccount :is(#cloudStatus,#cloudSlot),#cloudRoom :is(#roomNotice,#roomError),#fullscreenHelp p {
+  color:var(--muted);font-size:.92rem;margin:.75rem 0 0;overflow-wrap:anywhere;
+}
+#cloudAccount :is(#cloudSlot,#cloudStatus):empty,#cloudRoom #roomNotice:empty {display:none;}
+#cloudRoom #roomError {color:#ffbb9e;}
+#cloudRoom #roomCode {
+  background:var(--plaque) center / 100% 100% no-repeat;text-align:center;
+  color:var(--parchment);margin:0 auto .8rem;padding:.55rem 1.5rem;font:bold 1.12rem Georgia,serif;
+}
+#cloudRoom #roomPlayers {padding:0;margin:0;list-style:none;}
+#cloudRoom #roomPlayers li {display:flex;align-items:center;gap:.4rem;padding:.5rem .3rem;border-bottom:1px solid #92724c66;font-size:0;}
+#roomPlayers li strong {flex:1;overflow-wrap:anywhere;font:700 1rem Georgia,serif;}
+#roomPlayers li span {font:600 .85rem system-ui,sans-serif;color:#decaa2;}
+#roomPlayers li[data-ready=true] span {color:#b7dd86;}
+#cloudRoom #publicChoice input {accent-color:#618536;inline-size:1.2rem;block-size:1.2rem;vertical-align:middle;}
+#cloudRoom :is(#roomSubmit,#startShared) {width:100%;}
+#cloudRoom #roomRoster button {margin-inline-end:.3rem;}
+#account91 #cloudOpen {background:#30234b;color:#ffe7ac;border-color:#caa665;min-height:34px;font-size:clamp(.75rem,1.3vw,1rem);}
+#fullscreenHelp form {text-align:center;margin-top:.75rem;}
+#sharedPlayback {border-color:#c19758;background:linear-gradient(#362921ec,#1e1916ef);color:var(--parchment);font-family:Georgia,serif;}
+#sharedPlayback:has(button:not([hidden])) {padding:.65rem 1.1rem;border:5px solid #916637;border-image:var(--board) 20 16 16 / 8px stretch;}
+:is(#cloudAccount,#cloudRoom,#fullscreenHelp,#frontSaves,#sharedPlayback) [hidden] {display:none!important;}
+#frontMenu:has(#frontSaves:not([hidden])) .frontFooter {display:none;}
+#frontMenu:has(#frontSaves:not([hidden])) .frontShell {
+  display:block!important;overflow:auto;overscroll-behavior:contain;
+  background:linear-gradient(#1d141cba,#191318db),url("../assets/interface/00d35c9e4ea3af90c01f.webp") center/cover!important;
+}
+#frontMenu:has(#frontSaves:not([hidden])) .frontHero {display:none;}
+#frontMenu #frontSaves:not([hidden]) {
+  display:grid;align-content:start;gap:.8rem;width:min(100%,50rem);max-width:50rem;
+  box-sizing:border-box;margin:1rem auto;padding:clamp(.9rem,2.8vw,2rem);
+  height:auto;max-height:none;overflow:visible;color:#ffebc5;background:#2a201de8;
+  border:8px solid #9d7542;border-image:var(--board) 20 16 16 / 10px stretch;
+}
+#frontMenu #frontSaves h2 {justify-self:center;background:var(--plaque) center / 100% 100%;padding:.65rem 2.4rem;margin:0;}
+#frontSaves :is(p,.onlineNotice) {margin:0;}
+#frontSaves .onlineNotice {padding:1rem;text-align:left;color:var(--parchment);border:1px solid #a27b4c;background:#261d1a;}
+#frontSaves .saveActions {display:flex;flex-wrap:wrap;gap:.45rem;justify-content:center;}
+#frontSaves .saveActions button {flex:1 1 10rem;}
+
+/* Between-round management and the read-only skill browser are the older
+   form-based screens. The illustrated career tree, forge and HUD are separate. */
+#game[data-screen="upgrade"] #managementScreen,#skillBrowser {
+  color:#fff0d2;
+  background:linear-gradient(110deg,#201916f5,#31221de8),url("../assets/interface/00d35c9e4ea3af90c01f.webp") center/cover;
+}
+:is(#upgradeScreen,#skillBrowser) :is(.panel,.skillPanel,.moveLoadout,.skillBranch,.gearBlock,.gearItem,.previewGear>div),
+#nextFightSettings:not(:empty) {
+  color:#fff0d2;border-color:#8c693e;background:linear-gradient(140deg,#392b25,#241e1f);
+}
+:is(#upgradeScreen,#skillBrowser) :is(h2,h3,h4,summary,.previewGear strong,.skillHead h3) {color:#f5d896;font-family:Georgia,serif;}
+:is(#upgradeScreen,#skillBrowser) :is(.muted,.previewGear small,.previewFoot,.skillNode small) {color:#dfd0b6;}
+:is(#upgradeScreen,#skillBrowser) :is(button,select) {
+  font-family:Georgia,serif;color:#ffedc4;border-color:#a47e4a;background-color:#483426;
+}
+:is(#upgradeScreen,#skillBrowser) button:is(:focus-visible,:hover):not(:disabled) {outline:2px solid #ebc480;outline-offset:1px;}
+:is(#upgradeScreen,#skillBrowser) .skillNode.owned {border-color:#78975b;background:#293d29;}
+:is(#upgradeScreen,#skillBrowser) .skillNode.available {border-color:#ddad63;background:#50412b;}
+#upgradeScreen .previewTag {color:#dbefbb;border-color:#738953;background:#2c3826;}
+#upgradeScreen #previewHint {background:#211c18dc;border-color:#937143;color:#ffe9bb;}
+#game[data-screen="upgrade"] :is(.manageHeader,.upgradeNav,.gripDetail) {
+  background:linear-gradient(#423129,#231c1b);border-color:#926b3f;color:#f9e8c4;
+}
+#game[data-screen="upgrade"] :is(.manageHeader,.upgradeNav,.gripDetail) button {
+  background:linear-gradient(#644832,#38271f);border:1px solid #bd9359;color:#ffedc9;
+  font-family:Georgia,serif;
+}
+#game[data-screen="upgrade"] .upgradeNav button.primary {background:linear-gradient(#567840,#31472a);}
+#game[data-screen="upgrade"] :is(.manageHeader,.upgradeNav) :is(.eyebrow,.muted) {color:#e1cfac;}
+#skillBrowser>.skillPanel {box-sizing:border-box;padding:clamp(.8rem,2vw,1.5rem);border:8px solid #987445;border-image:url("../assets/interface/d1c4ad3dae486830a96a.webp") 20 16 16 / 10px stretch;}
+#skillBrowser .skillTreeSelect {display:flex;flex-wrap:wrap;align-items:center;gap:.65rem;}
+#skillBrowser .skillNode {text-align:left;}
+/* The host options sheet and local lobby rules/loadout sheet sit over artwork.
+   Only their plain form surfaces get the shared frame. */
+#hostSelection #c53dialog,#lobby87 #l87dialog {
+  background:radial-gradient(ellipse at top,#493226,#261d1a 72%);
+  color:#fff1ce;border:10px solid #a17640;
+  border-image:url("../assets/interface/d1c4ad3dae486830a96a.webp") 20 16 16 / 13px stretch;
+  scrollbar-color:#937044 #261d1a;
+}
+#hostSelection #c53dialog :is(.lpanel,.modeInfo),#lobby87 #l87dialog :is(.moveLoadout,.panel,.modeInfo) {
+  background:#30251f;color:#efdec1;border-color:#81643f;
+}
+#hostSelection #c53dialog :is(select,input:not([type=checkbox])),#lobby87 #l87dialog select {
+  background:#1d1918;color:#fff0d4;border-color:#a37b47;
+}
+#hostSelection #c53dialog button,#lobby87 #l87dialog button {
+  color:#ffecc6;border-color:#bd9558;background:linear-gradient(#694831,#3c281e);
+  font-family:Georgia,serif;
+}
+#hostSelection #c53dialog button[aria-pressed=true],#lobby87 #l87dialog button[aria-pressed=true] {
+  background:linear-gradient(#567840,#31472a);border-color:#e4c17a;
+}
+@media(max-width:600px) {
+  #skillBrowser {padding:.55rem;}
+  #skillBrowser .skillBranches {grid-template-columns:minmax(0,1fr);}
+  #frontMenu #frontSaves:not([hidden]) {gap:.65rem;}
+}
+@media(max-height:580px) {
+  dialog:is(#cloudAccount,#cloudRoom)::before {width:6rem;margin-bottom:.25rem;}
+  dialog:is(#cloudAccount,#cloudRoom,#fullscreenHelp) {padding:.75rem 1.1rem;}
+}
+
+#liveArenaBar{position:fixed;top:max(.4rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:150;max-width:80vw;background:#241b18ee;color:#ffdf9e;border:1px solid #aa854e;border-radius:6px;padding:.35rem .65rem;text-align:center;font:600 .9rem Georgia,serif;pointer-events:none}
+#liveArenaBar button{pointer-events:auto}
+#arenaOnlineOptions label{display:block;margin:.6em 0}
+#l87cards .l87state{color:#ffda89;text-align:center;font:700 17px Georgia,serif}

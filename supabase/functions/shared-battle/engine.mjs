@@ -1,9 +1,10 @@
-export function simulate(picks) {
+export function simulate(picks,options=null) {
  const effects={}, sounds=[], deaths=[];
  const window={playDeathVoice:f=>deaths.push(f.w.id)};
  const paint=()=>{};
  const draw=paint, render=paint, prepareManual=paint, startBattleIntro=paint, setScreen=paint;
  const tone=(...args)=>sounds.push(args), note=paint, syncManualHUD=paint, requestAnimationFrame=paint;
+ const tellManual=paint;
  const finish=()=>{running=false;};
  // BEGIN generated combat declarations
 const $=id=>document.getElementById(id);
@@ -55,6 +56,7 @@ let greenHits=[];
 let magicImpacts=[];
 let finishDelay=0;
 function queueGreenHit(a,b,m,damage,blocked,broken){if(lRules.splat===false||damage<=0||(blocked&&!broken))return;let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1;greenHits.push({x:b.x,y:b.y,dx:dx/d,dy:dy/d,height:m.height||.85,heavy:!!m.heavy,broken:!!broken,damage});if(greenHits.length>96)greenHits.shift();}
+let battleIntro=null;
 function beginBattle(countdownOnly=false){if(lRules.mode==='beast'){if(!lRules.beastRun)lRules.beastRun={xp:0,gold:0,cleared:0,fights:0};setupBeastWave();}running=true;setScreen('arena');order=[];particles=[];greenHits=[];magicImpacts=[];finishDelay=0;musicTick=0;fighters=W.map((w,i)=>({w,x:480+420*Math.cos(i*Math.PI*2/W.length),y:275+215*Math.sin(i*Math.PI*2/W.length),hp:maxHP(w)*((testMode||lRules.easy)&&w.ai?.55:1),max:maxHP(w)*((testMode||lRules.easy)&&w.ai?.55:1),stamina:staminaMax(w),maxStamina:staminaMax(w),cd:Math.random()*.7,face:1,hit:0,attack:0,heading:Math.atan2(-420*Math.cos(i*Math.PI*2/W.length),-215*Math.sin(i*Math.PI*2/W.length)),phase:Math.random()*6}));if(lRules.mode==='beast')positionBeastWave();prepareManual();render();startBattleIntro(countdownOnly);}
 const COMBAT_MOVES=[
 {name:'Quick thrust',style:'thrust',cost:8,clip:'hit_to_stomach',mult:.88,wind:.19,recover:.24,reach:44,arc:.42,height:.79},
@@ -129,11 +131,21 @@ function skillMove(a,m){if(!m||m.skillPrepared)return m;const b=skillBonus(a.w),
 function skilledMoves(a){const list=baseMoveList(a),b=skillBonus(a.w);return [...list,...b.unlocks.map(n=>{const m=list.find(m=>m.name===n.move);return m&&{...m,name:n.name,skillBase:m.name,skillVariant:true};}).filter(Boolean)].map(m=>skillMove(a,m));}
 const signatureActive=w=>!!(w.signature&&skillBonus(w).signature);
 const moveList=a=>skilledMoves(a);
+const HOTBAR_SLOTS=8;
 const manualKeys=new Set();
 let controlledId=null;
 const aiSkill=w=>clampCombat(.78+Math.max(0,(w.level||1)-1)*.022,.78,1.28);
-function controlled(a){return controlledId!==null&&a?.w.id===controlledId&&!a.w.ai;}
-function manualMovement(a,speed){let x=(manualKeys.has('d')?1:0)-(manualKeys.has('a')?1:0),y=(manualKeys.has('s')?1:0)-(manualKeys.has('w')?1:0);if(a.dodge>0)return [a.dvx,a.dvy];if(a.hazeHeld||a.hazeGrab||a.blinkPose>0||a.pending||a.attack>0||a.guard>0||a.stagger>0||a.knockTime>0)return [0,0];if(!x&&!y){a.state=a.exhausted?'Recovering stamina':'Ready';return [0,0];}const d=Math.hypot(x,y);a.heading=Math.atan2(x,y);a.state='Moving';return [x/d*speed,y/d*speed];}
+function controlled(a){if(window.gladiatorControlsFighter)return window.gladiatorControlsFighter(a.w.id);return controlledId!==null&&a?.w.id===controlledId&&!a.w.ai;}
+function controlledFighter(){return fighters.find(a=>a.w.id===controlledId&&!a.w.ai);}
+function availableMoves(w){if(!w||isBeast(w))return [];let list=moveList({w});if(isBud(w))list=[...list,{name:'Teleport',cost:24-(skillBonus(w).blink?3:0),reach:285,teleport:true}];return list;}
+function loadoutFor(w){let names=availableMoves(w).map(m=>m.name);if(!Array.isArray(w.loadout)||!w.loadout.length){let slots=names.slice(0,HOTBAR_SLOTS);if(isBud(w)&&!slots.includes('Teleport'))slots[HOTBAR_SLOTS-1]='Teleport';w.loadout=Array.from({length:HOTBAR_SLOTS},(_,i)=>slots[i]||'');}let used=new Set();w.loadout=Array.from({length:HOTBAR_SLOTS},(_,i)=>{const n=w.loadout[i];if(!names.includes(n)||used.has(n))return '';used.add(n);return n;});return w.loadout;}
+function humanTarget(a){return targetOf(a)||pickTarget(a,fighters.filter(f=>f.hp>0));}
+function cycleManualTarget(){if(window.gladiatorSendAction){window.gladiatorSendAction("Target");return true;}const a=controlledFighter();if(!a||!running||battleIntro||a.hp<=0)return;let options=fighters.filter(b=>b!==a&&b.hp>0&&(lRules.mode!=='beast'||isBeast(b.w)!==isBeast(a.w))).sort((x,y)=>distance(a,x)-distance(a,y));if(!options.length)return;let i=options.findIndex(b=>b.w.id===a.targetId);a.targetId=options[(i+1)%options.length].w.id;a.think=999;syncManualHUD(true);}
+function manualBusy(a){return !a||!running||!!battleIntro||finishDelay>0||a.hp<=0||a.pending||a.attack>0||a.guard>0||a.dodge>0||a.stagger>0||a.knockTime>0||a.hazeHeld||a.hazeGrab||a.confused>0||a.blinkPose>0;}
+function moveProblem(a,m,b){if(!m)return 'Empty slot';if(manualBusy(a))return 'Busy';if(!b)return 'No opponent';if(a.exhausted)return 'Recover stamina';if(a.stamina+1e-6<m.cost)return 'Not enough stamina';if(m.teleport)return a.blinkCd>0?'Teleport cooling down':'';if(a.cd>0)return 'Recovering';if(m.throwStar&&a.starAway>0)return 'Star returning';if(isTank(a.w)&&a.spearAway>0&&!m.bash)return 'Spear returning';if(m.burp&&a.burpCd>0)return 'Burp cooling down';if(m.groundSmash&&a.smashCd>0)return 'Smash cooling down';if(distance(a,b)>reachOf(a,m)+5)return 'Out of range';return '';}
+function activateMove(slot){if(window.gladiatorSendAction){window.gladiatorSendAction(slot);return true;}const a=controlledFighter();if(!a||!running||battleIntro||a.hp<=0)return false;const m=availableMoves(a.w).find(m=>m.name===loadoutFor(a.w)[slot]),b=humanTarget(a),problem=moveProblem(a,m,b);if(problem){tellManual(problem);return false;}a.heading=Math.atan2(b.x-a.x,b.y-a.y);if(m.teleport){let alive=fighters.filter(f=>f.hp>0),escape=distance(a,b)<190,ok=blink(a,b,alive,escape)||blink(a,b,alive,!escape);tellManual(ok?'Teleport!':'No clear landing');return ok;}a.vx=a.vy=0;let ok=startAttack(a,b,m);tellManual(ok?m.name:'Cannot use move');return ok;}
+function manualDefend(type){if(window.gladiatorSendAction){window.gladiatorSendAction(type);return true;}const a=controlledFighter();if(manualBusy(a)||a.defenceCd>0){tellManual('Defence unavailable');return false;}let b=fighters.filter(f=>f!==a&&f.hp>0&&f.pending&&f.attackTarget===a.w.id).sort((x,y)=>(x.attack-x.pending.recover)-(y.attack-y.pending.recover))[0]||humanTarget(a);if(!b)return false;if(!spendStamina(a,guardCost(a,type),.45)){tellManual('Not enough stamina');return false;}a.heading=Math.atan2(b.x-a.x,b.y-a.y);a.defencePlan=null;a.guardSource=b.w.id;a.defenceCd=.46;a.vx=a.vy=0;if(type==='Dodge'){let dx=(manualKeys.has('d')?1:0)-(manualKeys.has('a')?1:0),dy=(manualKeys.has('s')?1:0)-(manualKeys.has('w')?1:0);if(!dx&&!dy){dx=a.x-b.x;dy=a.y-b.y;}let d=Math.hypot(dx,dy)||1;a.dodge=a.dodgeMax=.23;a.dvx=dx/d*132;a.dvy=dy/d*132;a.cd=Math.max(a.cd,.24);}else{a.guardType=type;a.guard=a.guardMax=type==='Parry'?.20:.62;a.parryAge=0;a.guardStyle=b.pending?.height>1?'high':b.pending?.height<.65?'low':'cross';a.cd=Math.max(a.cd,a.guard+.035);}a.state=type;tellManual(type);return true;}
+function manualMovement(a,speed,keys=manualKeys){let x=(keys.has('d')?1:0)-(keys.has('a')?1:0),y=(keys.has('s')?1:0)-(keys.has('w')?1:0);if(a.dodge>0)return [a.dvx,a.dvy];if(a.hazeHeld||a.hazeGrab||a.blinkPose>0||a.pending||a.attack>0||a.guard>0||a.stagger>0||a.knockTime>0)return [0,0];if(!x&&!y){a.state=a.exhausted?'Recovering stamina':'Ready';return [0,0];}const d=Math.hypot(x,y);a.heading=Math.atan2(x,y);a.state='Moving';return [x/d*speed,y/d*speed];}
 const BEAST_TYPES={wolf:{name:'Grey wolf',hp:43,speed:1.15,str:1,sta:82,scale:1.1},boar:{name:'Wild boar',hp:53,speed:1.02,str:1,sta:90,scale:1.1},bear:{name:'Forest bear',hp:77,speed:.78,str:2,sta:110,scale:1.35},lion:{name:'Lion',hp:86,speed:1.25,str:2,sta:105,scale:1.16},tiger:{name:'Tiger',hp:99,speed:1.38,str:2,sta:96,scale:1.16},bull:{name:'Bull',hp:120,speed:.91,str:3,sta:115,scale:1.35},elephant:{name:'Elephant',hp:155,speed:.62,str:4,sta:125,scale:1.55}};
 const beastMove=(name,style,cost,mult,wind,recover,reach,arc,height,extra={})=>({name,style,cost,mult,wind,recover,reach,arc,height,clip:extra.heavy?'hit_to_side':'hit_to_stomach',...extra});
 const BEAST_MOVES={
@@ -317,7 +329,7 @@ for(let a of alive){if(a.attack>0||a.pending||a.guard>0||a.defencePlan||a.stagge
 for(const a of alive){const b=targetOf(a);if(b&&!controlled(a))tryBudBlink(a,b,alive);}
 planDefences(alive);
 // Predictive approach, committed facing and brief tactical footwork (no continuous orbit).
-for(let a of alive){if(a.hp<=0)continue;if(a.confused>0){a.heading+=dt*5.7;a.vx=a.vy=0;a.state="Confused";continue;}let b=a.attack>0||a.pending?fighters.find(f=>f.w.id===a.attackTarget&&f.hp>0):(a.guard>0||a.defencePlan)?fighters.find(f=>f.w.id===(a.defencePlan?.target??a.guardSource)&&f.hp>0)||targetOf(a):targetOf(a);let vx=0,vy=0,speed=(69+Math.min(65,7*a.w.s[2]))*(1+skillBonus(a.w).speed)*tavMult83(a.w,'speed')*(isBeast(a.w)?a.w.beastSpeed:1)*(a.slowTime>0?.65:a.poisonTime>0?.70:1)*(isAlf(a.w)?.75:isPurple(a.w)?1.10:isBud(a.w)?1.34:isTank(a.w)?.79:isMage(a.w)?1.10:1)*((testMode||lRules.easy)&&a.w.ai?.88:1);if(controlled(a)){[vx,vy]=manualMovement(a,speed);}else if(b){let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,desired=Math.atan2(dx,dy);let turn=angleDiff(desired,a.heading);let rate=a.pending?13:a.attack>0?5:12;a.heading+=clampCombat(turn,-rate*dt,rate*dt);a.face=dx>=0?1:-1;let mage=isMage(a.w),ideal=isAlf(a.w)?57:isPurple(a.w)?160:isHaze(a.w)?83:mage?119:isTank(a.w)?(a.spearAway>0?52:59):Math.max(BODY_GAP+3,reachOf(a,COMBAT_MOVES[0])-4);
+for(let a of alive){if(a.hp<=0)continue;if(a.confused>0){a.heading+=dt*5.7;a.vx=a.vy=0;a.state="Confused";continue;}let b=a.attack>0||a.pending?fighters.find(f=>f.w.id===a.attackTarget&&f.hp>0):(a.guard>0||a.defencePlan)?fighters.find(f=>f.w.id===(a.defencePlan?.target??a.guardSource)&&f.hp>0)||targetOf(a):targetOf(a);let vx=0,vy=0,speed=(69+Math.min(65,7*a.w.s[2]))*(1+skillBonus(a.w).speed)*tavMult83(a.w,'speed')*(isBeast(a.w)?a.w.beastSpeed:1)*(a.slowTime>0?.65:a.poisonTime>0?.70:1)*(isAlf(a.w)?.75:isPurple(a.w)?1.10:isBud(a.w)?1.34:isTank(a.w)?.79:isMage(a.w)?1.10:1)*((testMode||lRules.easy)&&a.w.ai?.88:1);if(controlled(a)){[vx,vy]=manualMovement(a,speed,window.gladiatorInputKeys?.(a.w.id));}else if(b){let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,desired=Math.atan2(dx,dy);let turn=angleDiff(desired,a.heading);let rate=a.pending?13:a.attack>0?5:12;a.heading+=clampCombat(turn,-rate*dt,rate*dt);a.face=dx>=0?1:-1;let mage=isMage(a.w),ideal=isAlf(a.w)?57:isPurple(a.w)?160:isHaze(a.w)?83:mage?119:isTank(a.w)?(a.spearAway>0?52:59):Math.max(BODY_GAP+3,reachOf(a,COMBAT_MOVES[0])-4);
 const meleeThreat=mage&&!isMage(b.w);const retreat=(fraction)=>{let rx=-ux,ry=-uy;let nx=(a.x-480)/520,ny=(a.y-275)/300;let edge=Math.hypot(nx,ny);if(edge>.78){let ex=nx/520,ey=ny/300,el=Math.hypot(ex,ey)||1;ex/=el;ey/=el;let outward=rx*ex+ry*ey;if(outward>0){rx-=ex*outward*1.65;ry-=ey*outward*1.65;let len=Math.hypot(rx,ry);if(len<.25){let sign=(a.w.id%2?1:-1);rx=-ey*sign-ex*.25;ry=ex*sign-ey*.25;}}}let len=Math.hypot(rx,ry)||1;vx=rx/len*speed*fraction;vy=ry/len*speed*fraction;};
 if(a.hazeHeld||a.hazeGrab){a.state=a.hazeHeld?'Caught by whip':'Pulling opponent';}else if(isBud(a.w)&&a.blinkPose>0){a.state='Teleport';}
 else if(a.dodge>0){vx=a.dvx;vy=a.dvy;}
@@ -348,11 +360,16 @@ const fighterNames=['Papa Herb','Shroomette','Ganjalf','GreenBeard','Budette','L
 const characterIds=['papa-herb','shroomette','ganjalf','greenbeard','budette','lady-haze','purple-haze','alfredo-hemp'];
 const count=()=>+$('lCount').value;
  // END generated combat declarations
- if(picks.length!==2||picks.some(id=>!characterIds.includes(id))||picks[0]===picks[1])throw Error('Invalid fighter selection');
+ if(picks.length<2||picks.length>8||picks.some(id=>!characterIds.includes(id))||new Set(picks).size!==picks.length)throw Error('Invalid fighter selection');
+ const keys=picks.map(()=>new Set());
+ if(options?.style==='manual'){
+  window.gladiatorControlsFighter=id=>id>=0&&id<picks.length;
+  window.gladiatorInputKeys=id=>keys[id];
+ }
  W=picks.map((id,i)=>Object.assign(make(i,'Player '+(i+1),fighterNames[characterIds.indexOf(id)]),{characterId:id,skin:i}));
  beginBattle();
  const frames=[];
- const visible='x y vx vy heading phase hp max stamina maxStamina state attack attackMax attackSerial attackTarget blinkPose burnTime confused dodge dodgeMax dvx dvy exhausted fistFlash guard guardBreak guardBreakMax guardImpact guardMax guardStyle guardType hazeGrab hit hitClip hitMax knockTime move pending poisonTime reactionId slowTime spearAway spearFlight stagger staggerMax starAway starFlight vanish85 visualClash77 visualMiss77 visualSide77 wardFlash wardFlashAngle wardFlashBroken wardFlashHeight'.split(' ');
+ const visible='x y vx vy heading phase hp max stamina maxStamina state attack attackMax attackSerial attackTarget blinkPose burnTime confused dodge dodgeMax dvx dvy exhausted fistFlash guard guardBreak guardBreakMax guardImpact guardMax guardStyle guardType hazeGrab hit hitClip hitMax knockTime move pending poisonTime reactionId slowTime spearAway spearFlight stagger staggerMax starAway starFlight targetId cd defenceCd exhausted targetId vanish85 visualClash77 visualMiss77 visualSide77 wardFlash wardFlashAngle wardFlashBroken wardFlashHeight'.split(' ');
  function snapshot(){
   if(sounds.length||deaths.length||greenHits.length||magicImpacts.length)
    effects[frames.length]={sounds:sounds.splice(0),deaths:deaths.splice(0),hits:greenHits.splice(0),magic:magicImpacts.splice(0)};
@@ -365,13 +382,35 @@ const count=()=>+$('lCount').value;
    return JSON.parse(JSON.stringify(sample));
   }));
  }
- snapshot();
  let tick=0;
+ if(options)return {
+  input(id,dirs,action){
+   if(!keys[id]||options.style!=='manual')return;
+   keys[id]=new Set(dirs);controlledId=id;manualKeys.clear();
+   for(const dir of keys[id])manualKeys.add(dir);
+   if(Number.isInteger(action)&&action>=0&&action<8)activateMove(action);
+   else if(['Block','Dodge','Parry'].includes(action))manualDefend(action);
+   else if(action==='Target')cycleManualTarget();
+  },
+  advance(){
+   for(let i=0;i<3&&running;i++)step(++tick*1000/60);
+   snapshot();const frame=frames.pop(),fx=effects[0];delete effects[0];
+   const timedOut=tick>=60*300;
+   let winner=running?null:order.at(-1);
+   if(running&&timedOut){
+    const standings=[...fighters].sort((a,b)=>b.hp/b.max-a.hp/a.max);
+    winner=standings[0].hp/standings[0].max===standings[1].hp/standings[1].max?-1:standings[0].w.id;
+   }
+   return {frame,fx,winner};
+  }
+ };
+ snapshot();
+
  while(running&&tick<60*300){
   step(++tick*1000/60);
   if(tick%6===0||!running)snapshot();
   particles.length=0;
  }
- if(running||order.length!==2)throw Error('Battle did not resolve');
- return {version:1,hz:10,duration:tick/60,winner:order[1],frames,effects};
+ if(running||order.length!==picks.length)throw Error('Battle did not resolve');
+ return {version:1,hz:10,duration:tick/60,winner:order.at(-1),frames,effects};
 }
