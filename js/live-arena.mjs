@@ -133,7 +133,7 @@ export function installArena(getSession,login,getCloudCareer){
  function paint(m){
   if(!running)return;
   for(let i=0;i<fighters.length;i++){const f=fighters[i],sample=m.frame[i];if(!sample)continue;for(const k of frameKeys)if(!(k in sample))f[k]=0;Object.assign(f,sample);for(const k of Object.keys(sample))frameKeys.add(k);}
-  if(m.fx){greenHits.push(...m.fx.hits);magicImpacts.push(...m.fx.magic);for(const args of m.fx.sounds)tone(...args);for(const id of m.fx.deaths)window.playDeathVoice?.(fighters[id]);}
+  if(m.fx){greenHits.push(...m.fx.hits);magicImpacts.push(...m.fx.magic);for(const args of m.fx.cues||[])window.playCombatCue?.(...args);for(const args of m.fx.sounds)tone(...args);for(const id of m.fx.deaths)window.playDeathVoice?.(fighters[id]);}
  }
  function details(kind){
   const r=svc.room;if(!r)return;

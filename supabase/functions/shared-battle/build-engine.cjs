@@ -2,7 +2,7 @@ const fs=require('node:fs');
 // Run with node --expose-internals build-engine.cjs using the parser shipped with Node.
 const acorn=require('internal/deps/acorn/acorn/dist/acorn');
 const path=require('node:path');
-const src=fs.readFileSync(path.resolve(__dirname,'../../../js/01-game.js'),'utf8');
+const src=['forge-catalog.js','01-game.js'].map(file=>fs.readFileSync(path.resolve(__dirname,'../../../js',file),'utf8')).join('\n');
 const ast=acorn.parse(src,{ecmaVersion:'latest'});
 const items=[],defs=new Map();
 function put(name,node,code){items.push({name,node,code});defs.set(name,true);}

@@ -1,4 +1,4 @@
-import {installArena} from './live-arena.mjs?v=cooperative-beasts-1';
+import {installArena} from './live-arena.mjs?v=forge-arsenal-1';
 // Development Supabase project. This key is intended for use in the browser.
 const projectUrl = 'https://wyvlchgymdgdpgizyedv.supabase.co';
 const publishableKey = 'sb_publishable_7z9YaXGbqMbvo-kHRQyUTA_mix4G3M4';
@@ -404,7 +404,7 @@ async function watchBattle(id){
   const {data,error}=await client.rpc('gladiator_watch_battle',{id_in:id});
   const received=performance.now();
   if(error||!data)throw Error('Could not load your battle. Reopen the lobby to retry.');
-  const {playSharedBattle}=await import('./shared-view.mjs');
+  const {playSharedBattle}=await import('./shared-view.mjs?v=forge-arsenal-1');
   await playSharedBattle(data,(sent+received)/2,async()=>{
    const {error}=await client.rpc('gladiator_exit_battle',{id_in:id});if(error)throw error;
   });

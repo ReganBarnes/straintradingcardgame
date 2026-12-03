@@ -21,15 +21,22 @@ export async function playSharedBattle(match,serverSample,leave){
  status.append(title,info,exit);document.body.append(status);
  const keys=new Set(['x','y','hp','max','stamina','maxStamina','heading','phase','hit','attack','guard','dodge']);
  for(const pair of replay.frames)for(const frame of pair)for(const key of Object.keys(frame))keys.add(key);
+ const oldAudio=!Object.values(replay.effects||{}).some(fx=>Array.isArray(fx.cues));
  let seen=-1;
  function paint(now){
   const seconds=(now-start)/1000, position=Math.max(0,seconds)*replay.hz;
   const index=Math.min(replay.frames.length-1,Math.floor(position));
   const next=replay.frames[Math.min(index+1,replay.frames.length-1)];
   for(let j=Math.max(seen+1,index-1);j<=index;j++){
+   if(oldAudio&&j>0)replay.frames[j].forEach((f,i)=>{
+    const prev=replay.frames[j-1][i];
+    if(f.attackSerial&&f.attackSerial!==prev.attackSerial&&f.move)cue(W[i],f.move,'move');
+    if(f.visualClash77>0&&!prev.visualClash77)cue(W[i],f.move,'clash');
+    else if((f.hp||0)<(prev.hp||0))cue(W[i],f.move,'hit');
+   });
    const fx=replay.effects?.[j];if(!fx)continue;
    greenHits.push(...fx.hits);magicImpacts.push(...fx.magic);
-   for(const args of fx.sounds)tone(...args);
+   for(const args of fx.cues||[])window.playCombatCue?.(...args);for(const args of fx.sounds)tone(...args);
    for(const id of fx.deaths)window.playDeathVoice?.(fighters[id]);
   }
   seen=index;
