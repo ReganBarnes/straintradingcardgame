@@ -1,6 +1,6 @@
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
-import {randomInt,randomUUID} from 'node:crypto';
+import {createHash,randomInt,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {simulate} from '../supabase/functions/shared-battle/engine.mjs';
 const require=createRequire(import.meta.url);
@@ -10,7 +10,14 @@ const apikey='sb_publishable_7z9YaXGbqMbvo-kHRQyUTA_mix4G3M4';
 const fighters=['papa-herb','shroomette','ganjalf','greenbeard','budette','lady-haze','purple-haze','alfredo-hemp'];
 const arenas=['mushroom','inferno','frozen','forest','underground','sky','forgotten','royal'];
 const rooms=new Map(), memberships=new Map(), sockets=new Map();
-const server=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/plain'});res.end('Gladiators arena');});
+const server=http.createServer((req,res)=>{
+ if(req.url==='/health'){
+  const key=process.env.GLADIATOR_SCORE_KEY;
+  res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
+  res.end(JSON.stringify({service:'gladiators-arena',scoreKeyFingerprint:key?createHash('sha256').update(key).digest('hex'):null}));return;
+ }
+ res.writeHead(200,{'Content-Type':'text/plain'});res.end('Gladiators arena');
+});
 const wss=new WebSocketServer({server,maxPayload:8192});
 const send=(ws,msg)=>{if(ws?.readyState===1&&ws.bufferedAmount<256000)ws.send(JSON.stringify(msg));};
 const broadcast=(r,msg)=>r.players.forEach(p=>send(sockets.get(p.id),msg));

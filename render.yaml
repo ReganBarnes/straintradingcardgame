@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: papaherb-gladiators-arena
+    runtime: node
+    plan: free
+    buildCommand: npm install --prefix server --omit=dev
+    startCommand: node server/arena.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: GLADIATOR_SCORE_KEY
+        generateValue: true
