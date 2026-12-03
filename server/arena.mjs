@@ -67,7 +67,6 @@ function add(r,u,pick,build){
  r.players.push({...u,pick,build:r.career?careerBuild(build):null,ready:false,wins:0});memberships.set(u.id,r);roster(r);
 }
 function start(r){
- if(r.phase!=='lobby'||r.players.length<(r.beast?1:2)||r.players.some(p=>(p.id!==r.host&&!p.ready)||!sockets.has(p.id)))throw Error('Joined guests must be ready. Arena duels need at least two players.');
  const engine=simulate(r.players.map(p=>p.pick),{beast:r.beast,wave:r.round+1,style:r.style,builds:r.career?r.players.map(p=>p.build):null});
  r.beasts=engine.beastRoster();r.engine=engine;r.round++;r.phase='battle';r.winner=null;r.frame=null;r.updated=Date.now();r.startTime=Date.now()+1500;
  roster(r);r.timer=setInterval(()=>{
@@ -129,14 +128,20 @@ function handle(ws,u,m){
    p.lastInput=Date.now();r.engine.input(r.players.indexOf(p),dirs,m.action);
   }return;
  }
- if(m.type==='next'&&r.phase==='result'&&r.host===u.id&&(!r.beast||r.winner===0)&&(!r.rounds||r.round<r.rounds)){r.phase='lobby';r.frame=null;r.winner=null;roster(r);return;}
+ if(m.type==='next'&&r.phase==='result'&&r.host===u.id&&(!r.beast||r.winner===0)&&(!r.rounds||r.round<r.rounds)){
+  if(r.beast){start(r);return;}
+  r.phase='lobby';r.frame=null;r.winner=null;roster(r);return;
+ }
  if(r.phase!=='lobby')throw Error('The round is already underway.');
  if(m.type==='pick'){
   if(p.ready)throw Error('Cancel ready before changing fighter.');
   if(!fighters.includes(m.pick))throw Error('That fighter is taken.');
   p.pick=m.pick;p.build=r.career?careerBuild(m.build):null;roster(r);
  }else if(m.type==='ready'){p.ready=!p.ready;roster(r);}
- else if(m.type==='start'&&r.host===u.id)start(r);
+ else if(m.type==='start'&&r.host===u.id){
+  if(r.players.length<(r.beast?1:2)||r.players.some(p=>(p.id!==r.host&&!p.ready)||!sockets.has(p.id)))throw Error('Joined guests must be ready. Arena duels need at least two players.');
+  start(r);
+ }
  else if(m.type==='settings'&&r.host===u.id){
   const next=settings(m);if(next.capacity<r.players.length)throw Error('Players already occupy those slots.');
   Object.assign(r,next);for(const seat of r.players)seat.ready=false;roster(r);
