@@ -1,4 +1,4 @@
-import {installArena} from './live-arena.mjs';
+import {installArena} from './live-arena.mjs?v=profile-rewards-2';
 // Development Supabase project. This key is intended for use in the browser.
 const projectUrl = 'https://wyvlchgymdgdpgizyedv.supabase.co';
 const publishableKey = 'sb_publishable_7z9YaXGbqMbvo-kHRQyUTA_mix4G3M4';
@@ -283,7 +283,12 @@ roomEl('roomLeave').onclick=()=>runRoom(async()=>{await roomRpc('leave');clearIn
 roomEl('roomClose').onclick=()=>roomPanel.close();
 roomPanel.addEventListener('cancel',e=>{if(room)e.preventDefault();});
 roomPanel.addEventListener('close',()=>{clearInterval(pollTimer);});
-const liveArena=installArena(async()=>{await connect();const {data,error}=await client.auth.getSession();if(error)throw error;return data.session;},()=>open.click());
+const liveArena=installArena(async()=>{await connect();const {data,error}=await client.auth.getSession();if(error)throw error;return data.session;},()=>open.click(),async owner=>{
+ if(loaded&&session?.user?.id===owner)return backup?.portable?.careers?.accounts?.[0]||null;
+ const {data,error}=await client.from('gladiator_cloud_saves').select('portable').eq('owner_id',owner).maybeSingle();
+ if(error)throw Error('Could not load your cloud career. Try again.');
+ return data?.portable?.careers?.accounts?.[0]||null;
+});
 const onlineHost=document.querySelector('[data-host-mode="online"]');
 onlineHost.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();
  (liveArena?liveArena.setup(null):showRoom(null)).catch(err=>{if(!roomPanel.open)roomPanel.showModal();roomEl('roomClose').hidden=false;roomMessage(err.message);});
@@ -430,4 +435,10 @@ window.gladiatorRankings=async function(tab){
   if(data.length<pageSize)break;
  }
  return [...(tab==='characters'?fighters:players).values()];
+};
+
+window.gladiatorCosmeticRequest=async(action,item)=>{
+ if(!client||!session||!identity)throw Error('Sign in to load account rewards.');
+ const {data,error}=await client.rpc('gladiator_cosmetics',{action_in:action,item_in:item});
+ if(error)throw Error(error.message);return data;
 };

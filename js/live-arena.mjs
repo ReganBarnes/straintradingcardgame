@@ -1,7 +1,7 @@
 const rounds=[1,3,5,10,20,0];
 const arenas=['mushroom','inferno','frozen','forest','underground','sky','forgotten','royal'];
 const defaults={capacity:2,rounds:1,arena:'mushroom',style:'sim',career:true};
-export function installArena(getSession,login){
+export function installArena(getSession,login,getCloudCareer){
  const endpoint=document.querySelector('meta[name="gladiator-arena"]')?.content||(location.hostname==='127.0.0.1'||location.hostname==='localhost'?'ws://127.0.0.1:8850':'');
  if(!endpoint)return null;
  let ws,opening,retry,joined=false,activeRound='',selectedCode='',requests=new Map(),serial=0;
@@ -11,19 +11,35 @@ export function installArena(getSession,login){
  opts.innerHTML='<label>Battle style <select name="style"><option value="sim">Sim Battle</option><option value="manual">Manual Battle</option></select></label><label>Arena <select name="arena"></select></label><label>Fighters <select name="career"><option value="career">Career fighters · unranked</option><option value="ranked">Standard fighters · ranked</option></select></label><label>My career <select name="profile"></select></label><label>Room code (optional) <input name="code" maxlength="6" inputmode="numeric" placeholder="6 digits"></label><label><input name="listed" type="checkbox" checked> Show in Public Games</label>';
  $('c53dialog').append(opts);const field=n=>opts.querySelector('[name='+n+']');
  for(const arena of arenas)field('arena').add(new Option(window.arena76Name(arena),arena));
+ const cloudId='@cloud';
+ let cloudCareer=null;
+ function profile(id=field('profile').value){
+  return id===cloudId?cloudCareer:loadCareers().accounts.find(a=>a.id===id);
+ }
+ function preferredFighter(){
+  const a=profile(),preferred=lastFighter(a?.displayName||window.gladiatorIdentity?.name);
+  const available=i=>!conf.taken.includes(characterIds[i]);
+  if(!a||!conf.career)return preferred;
+  const remembered=localStorage.getItem('phLastFighter:'+accountKey(a.displayName))||a.history92?.recent?.find(entry=>characterIds.includes(entry.character))?.character;
+  const rememberedIndex=characterIds.indexOf(remembered);
+  if(a.characters?.[remembered]&&available(rememberedIndex))return rememberedIndex;
+  const saved=characterIds.map((id,i)=>({i,r:a.characters?.[id]})).filter(x=>x.r&&available(x.i));
+  saved.sort((a,b)=>(b.r.xp||0)-(a.r.xp||0));return saved[0]?.i??preferred;
+ }
  function profileOptions(){
   const select=field('profile'),accounts=loadCareers().accounts;
   select.replaceChildren(...accounts.map(a=>new Option(a.displayName,a.id)));
-  if(!accounts.length)select.add(new Option('New fighter',''));
-  const active=careerAccount(lastAccount());if(active)select.value=active.id;
+  if(cloudCareer)select.add(new Option(cloudCareer.displayName+' (cloud save)',cloudId));
+  if(!select.options.length)select.add(new Option('New fighter',''));
+  const active=careerAccount(lastAccount());if(active&&Object.keys(active.characters||{}).length)select.value=active.id;else if(cloudCareer)select.value=cloudId;
  }
  function buildFor(pick){
-  const a=loadCareers().accounts.find(a=>a.id===field('profile').value);
+  const a=profile();
   const r=a?.characters?.[pick];if(!r||field('career').value!=='career')return null;
   const {level,s,sw,sh,relics,armourOwned,armourEquipped,skills,signature,loadout}=r;
   return {level,s,sw,sh,relics,armourOwned,armourEquipped,skills,signature,loadout};
  }
- const conf={...defaults,previewRecord:buildFor,taken:[],guest:false,notice:'',step(key,d){if(this.guest)return;this[key]=key==='capacity'?Math.max(2,Math.min(8,this.capacity+d)):rounds[Math.max(0,Math.min(rounds.length-1,rounds.indexOf(this.rounds)+d))];quickRender();},async confirm(pick){
+ const conf={...defaults,preferredFighter,profileName:()=>profile()?.displayName||'',previewRecord:buildFor,taken:[],guest:false,notice:'',step(key,d){if(this.guest)return;this[key]=key==='capacity'?Math.max(2,Math.min(8,this.capacity+d)):rounds[Math.max(0,Math.min(rounds.length-1,rounds.indexOf(this.rounds)+d))];quickRender();},async confirm(pick){
   if(this.pending)return;this.pending=true;
   if(field('career').value==='career'){try{sessionStorage.setItem('arenaCareerProfile:'+svc.id,field('profile').value);}catch{}}
   try{if(svc.editing){await request('pick',{pick,build:buildFor(pick)});svc.editing=false;receive(svc.room);return;}await request(this.guest?'join':'create',{...defaults,capacity:this.capacity,rounds:this.rounds,style:field('style').value,arena:field('arena').value,code:this.guest?selectedCode:field('code').value.trim(),listed:field('listed').checked,career:field('career').value==='career',pick,build:buildFor(pick)});}
@@ -35,7 +51,7 @@ export function installArena(getSession,login){
   const ses=await getSession();if(!ses||!window.gladiatorIdentity){login();throw Error('Sign in and choose your account name first.');}
   if(ws?.readyState===1&&authenticatedUser===ses.user.id)return;
   if(opening)return opening;
-  opening=new Promise((resolve,reject)=>{
+  opening=(async()=>{cloudCareer=await getCloudCareer(ses.user.id);return new Promise((resolve,reject)=>{
    let sock=new WebSocket(endpoint);ws=sock;
    sock.onopen=()=>sock.send(JSON.stringify({type:'auth',token:ses.access_token}));
    sock.onmessage=e=>{const m=JSON.parse(e.data);
@@ -51,7 +67,7 @@ export function installArena(getSession,login){
     for(const entry of requests.values())entry.reject(Error('Arena disconnected.'));requests.clear();
     if(joined){svc.notice='Connection lost. Rejoining…';$('liveBattleStatus')?.replaceChildren(svc.notice);clearTimeout(retry);retry=setTimeout(()=>connect().catch(()=>{}),1200);}
    };
-  });return opening;
+  });})().catch(e=>{opening=null;throw e});return opening;
  }
  async function request(type,data={}){
   await connect();const id=++serial;
@@ -65,10 +81,11 @@ export function installArena(getSession,login){
   selectedCode=code||'';Object.assign(conf,defaults,found||{},{guest:!!code,taken:found?.taken||[],notice:''});
   field('arena').value=conf.arena;field('style').value=conf.style;field('code').value=code||'';field('listed').checked=true;
   for(const node of opts.querySelectorAll('input,select'))node.disabled=!!code;
-  profileOptions();field('profile').disabled=false;field('career').value=conf.career?'career':'ranked';
+  cloudCareer=await getCloudCareer(svc.id);profileOptions();field('profile').disabled=false;field('career').value=conf.career?'career':'ranked';
   frontPage('home');const j=$('join84');if(j)j.hidden=true;
   openHostModeCards();openHostSelection('online');return {ok:true};
  }
+ field('profile').onchange=()=>quickRender();field('career').onchange=()=>{conf.career=field('career').value==='career';quickRender();};
  function receive(r){
   const was=svc.room;svc.room=r;joined=true;sessionStorage.setItem('gladiator-live-seat','1');svc.notice='';
   $('c53extra').hidden=true;$('setup').hidden=true;$('frontMenu').hidden=true;if($('join84'))$('join84').hidden=true;
@@ -96,7 +113,7 @@ export function installArena(getSession,login){
   if(r.career&&me>=0){
    let profileId=field('profile').value;
    try{profileId=sessionStorage.getItem('arenaCareerProfile:'+svc.id)??profileId;}catch{}
-   const saved=loadCareers().accounts.find(a=>a.id===profileId)?.characters?.[W[me].characterId];
+   const saved=profile(profileId)?.characters?.[W[me].characterId];
    if(saved){W[me].gold=saved.gold;W[me].xp=saved.xp;W[me].career66={xpSpent90:saved.career66?.xpSpent90||0};}
   }
   fighters=W.map(w=>({w,hp:maxHP(w),max:maxHP(w),stamina:staminaMax(w),maxStamina:staminaMax(w),x:480,y:275,heading:0,phase:0}));
@@ -119,7 +136,7 @@ export function installArena(getSession,login){
  function details(kind){
   const r=svc.room;if(!r)return;
   $('l87native').hidden=true;$('l87dialogTitle').textContent=kind==='players'?'Players and readiness':'Battle settings';
-  $('l87dialogContent').textContent=kind==='players'?r.players.map(p=>p.name+' · '+fighterNames[characterIds.indexOf(p.pick)]+' · '+(p.ready?'Ready':'Choosing')).join(' / '):
+  $('l87dialogContent').textContent=kind==='players'?r.players.map(p=>p.name+' · '+fighterNames[characterIds.indexOf(p.pick)]+' · Level '+(p.build?.level||1)+' · '+(p.ready?'Ready':'Choosing')).join(' / '):
    r.capacity+' players · '+(r.style==='manual'?'Manual Battle':'Sim Battle')+' · '+(r.rounds||'Unlimited')+' rounds · '+window.arena76Name(r.arena);
   if(kind==='players'){
    const mine=r.players.find(p=>p.id===svc.id),button=document.createElement('button');
