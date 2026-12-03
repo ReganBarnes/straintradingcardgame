@@ -10,7 +10,7 @@ panel.innerHTML = `<h2 id="cloudHeading">Online account</h2>
 <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
 <button value="login">Sign in</button> <button value="register">Sign up</button>
 <button type="button" id="cloudLink">Email me a sign-in link</button></form>
-<section id="cloudSigned" hidden><p id="cloudIdentity"></p>
+<section id="cloudSigned" hidden><p id="cloudIdentity"></p><p id="rankedRewards"></p>
 <label>Local career <select id="cloudLocal"></select></label>
 <button id="cloudWrite">Back up career</button>
 <p id="cloudSlot"></p><button id="cloudRestore">Restore a local copy</button>
@@ -39,8 +39,12 @@ async function refresh(next){
  const version=++sequence;session=next;backup=null;loaded=false;
  el('cloudSigned').hidden=!next;el('cloudLogin').hidden=!!next;
  el('cloudIdentity').textContent=next?.user.email||'';
+ el('rankedRewards').textContent='';
  el('cloudSlot').textContent='';status('');controls();
  if(!next)return;
+ client.rpc('gladiator_battle_rewards').then(({data,error})=>{
+  if(version===sequence&&!error&&data)el('rankedRewards').textContent='Online battles: '+data.matches+' · '+data.xp+' XP · '+data.gold+' gold';
+ });
  localChoices();status('Loading your private backup…');
  const {data,error}=await client.from('gladiator_cloud_saves').select('revision,updated_at,portable').eq('owner_id',next.user.id).maybeSingle();
  if(version!==sequence)return;
@@ -80,7 +84,7 @@ el('cloudLogin').onsubmit=e=>{e.preventDefault();const register=e.submitter?.val
  const form=el('cloudLogin'), details={email:form.elements.email.value.trim(),password:form.elements.password.value};
  const {data,error}=register?await client.auth.signUp({...details,options:{emailRedirectTo:'https://papaherb.co.uk/'}}):await client.auth.signInWithPassword(details);
  if(error)throw error;form.elements.password.value='';
- if(data.session){await refresh(data.session);if(welcome)panel.close();}
+ if(data.session){await refresh(data.session);if(welcome){panel.close();await resumeSharedBattle();}}
  else status('Check your email to confirm your account, then return here to sign in.');
 });};
 el('cloudSignOut').onclick=()=>run(async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;await refresh(null);});
@@ -123,7 +127,9 @@ roomPanel.innerHTML=`<h2 id="roomHeading">Online lobby</h2>
 <label id="publicChoice"><input type="checkbox" name="listed"> Show in public games</label>
 <button id="roomSubmit">Host game</button></form>
 <section id="roomRoster" hidden><p id="roomCode"></p><ul id="roomPlayers"></ul>
-<button id="roomReady">Ready</button> <button id="roomLeave">Leave lobby</button></section>
+<label>Gladiator <select id="battlePick" disabled></select></label>
+<button id="roomReady">Ready</button> <button id="startShared" hidden>Start shared battle</button>
+<button id="roomLeave">Leave lobby</button></section>
 <p role="status" id="roomNotice"></p><button id="roomClose">Back</button>`;
 document.body.append(roomPanel);
 const roomEl=id=>roomPanel.querySelector('#'+id);
@@ -138,7 +144,7 @@ function drawRoom(next){
  roomEl('roomCode').textContent='Lobby '+room.code+' · '+room.players.length+'/2';
  roomEl('roomPlayers').replaceChildren(...room.players.map(p=>{const row=document.createElement('li');row.textContent=p.name+(p.host?' (host)':'')+' · '+(p.ready?'Ready':'Choosing');return row;}));
  roomEl('roomReady').textContent=room.players.find(p=>p.self)?.ready?'Cancel ready':'Ready';
- roomMessage('Players can join and ready up. Shared battles are in development.');
+ if(!battleInfo)roomMessage('Checking gladiator selection...');
 }
 async function roomRpc(action,extra={}){
  const {data,error}=await client.rpc('gladiator_lobby',{action,room_code:room?.code||pendingCode,...extra});
@@ -146,16 +152,21 @@ async function roomRpc(action,extra={}){
 }
 async function runRoom(fn){
  if(roomBusy)return;roomBusy=true;
- const buttons=['roomReady','roomLeave','roomSubmit'].map(roomEl);
+ roomEl('battlePick').disabled=true;
+ const buttons=['roomReady','roomLeave','roomSubmit','startShared'].map(roomEl);
  for(const button of buttons)button.disabled=true;
  try{await fn();}catch(e){
   if(e.message==='Lobby closed or expired'){clearInterval(pollTimer);drawRoom(null);}
   roomMessage(e.message);
- }finally{roomBusy=false;for(const button of buttons)button.disabled=false;}
+ }finally{roomBusy=false;for(const button of buttons)button.disabled=false;if(room&&battleInfo)updateBattleControls();}
 }
 function startRoomPolling(){
  clearInterval(pollTimer);
- pollTimer=setInterval(()=>{if(room&&roomPanel.open&&!document.hidden)runRoom(async()=>drawRoom(await roomRpc('poll')));},4000);
+ battleInfo=null;
+ roomEl('battlePick').disabled=true;
+ roomEl('roomReady').disabled=true;
+ syncBattle().catch(e=>roomMessage(e.message));
+ pollTimer=setInterval(()=>{if(room&&roomPanel.open&&!document.hidden)runRoom(async()=>{drawRoom(await roomRpc('poll'));await syncBattle();});},2500);
 }
 async function currentUser(){
  await connect();const {data,error}=await client.auth.getSession();if(error)throw error;return data.session?.user;
@@ -175,7 +186,7 @@ roomEl('roomForm').onsubmit=e=>{e.preventDefault();runRoom(async()=>{
  const next=await roomRpc(pendingCode?'join':'create',{room_code:pendingCode||f.elements.customCode.value||null,player_name:name,public_listing:!pendingCode&&f.elements.listed.checked});
  sessionStorage.setItem('gladiator-name-'+roomUser,name);drawRoom(next);startRoomPolling();
 });};
-roomEl('roomReady').onclick=()=>runRoom(async()=>drawRoom(await roomRpc('ready',{is_ready:!room.players.find(p=>p.self)?.ready})));
+roomEl('roomReady').onclick=()=>runRoom(async()=>{drawRoom(await roomRpc('ready',{is_ready:!room.players.find(p=>p.self)?.ready}));await syncBattle();});
 roomEl('roomLeave').onclick=()=>runRoom(async()=>{await roomRpc('leave');clearInterval(pollTimer);drawRoom(null);roomPanel.close();frontPage('home');});
 roomEl('roomClose').onclick=()=>roomPanel.close();
 roomPanel.addEventListener('cancel',e=>{if(room)e.preventDefault();});
@@ -215,9 +226,58 @@ async function showWelcome(){
   await connect();
   const {data,error}=await client.auth.getSession();
   if(error)throw error;
-  if(welcome&&data.session){panel.close();await refresh(data.session);}
+  if(welcome&&data.session){panel.close();await refresh(data.session);await resumeSharedBattle();}
  }catch(error){status(error.message);}
  finally{controls();}
+}
+let battleInfo=null,watching=null,launching=false;
+const battlePick=roomEl('battlePick');
+battlePick.replaceChildren(new Option('Choose a gladiator',''),...characterIds.map((id,i)=>new Option(fighterNames[i],id)));
+function updateBattleControls(){
+ const mine=battleInfo.players.find(p=>p.self), other=battleInfo.players.find(p=>!p.self);
+ if(!mine)return;
+ battlePick.value=mine.pick||'';
+ for(const opt of battlePick.options)opt.disabled=!!opt.value&&other?.pick===opt.value;
+ battlePick.disabled=roomBusy||mine.ready||!battleInfo.canPick;
+ roomEl('roomReady').disabled=roomBusy||(!mine.ready&&!mine.pick);
+ roomEl('startShared').hidden=!room.players.find(p=>p.self)?.host;
+ roomEl('startShared').disabled=roomBusy||!(mine.ready&&other?.ready&&mine.pick&&other?.pick);
+}
+async function syncBattle(pick=null){
+ const code=room?.code;if(!code||watching)return;
+ const {data,error}=await client.rpc('gladiator_battle_room',{code_in:code,pick_in:pick});
+ if(room?.code!==code)return;
+ if(error)throw error;
+ battleInfo=data;updateBattleControls();
+ if(data.match){await watchBattle(data.match);return;}
+ const mine=data.players.find(p=>p.self);
+ roomMessage(data.players.length<2?'Waiting for a second player.':!data.canPick?'The other player picks first.':!mine.pick?'Choose your gladiator.':!mine.ready?'Ready up when you are happy with your pick.':data.players.every(p=>p.ready)?'Both players are ready. The host can start the battle.':'Waiting for the other player.');
+}
+battlePick.onchange=()=>runRoom(()=>syncBattle(battlePick.value));
+roomEl('startShared').onclick=()=>runRoom(async()=>{
+ roomMessage('Preparing the shared battle...');
+ const {data,error}=await client.functions.invoke('shared-battle',{body:{code:room.code}});
+ if(error){const details=await error.context?.json?.().catch(()=>null);throw Error(details?.error||error.message);}
+ await watchBattle(data.match);
+});
+async function resumeSharedBattle(){
+ const {data,error}=await client.rpc('gladiator_watch_battle');
+ if(!error&&data?.id)await watchBattle(data.id);
+}
+async function watchBattle(id){
+ if(watching===id||launching)return;
+ launching=true;
+ try{
+  const sent=performance.now();
+  const {data,error}=await client.rpc('gladiator_watch_battle',{id_in:id});
+  const received=performance.now();
+  if(error||!data)throw Error('Could not load your battle. Reopen the lobby to retry.');
+  const {playSharedBattle}=await import('./shared-view.mjs');
+  await playSharedBattle(data,(sent+received)/2,async()=>{
+   const {error}=await client.rpc('gladiator_exit_battle',{id_in:id});if(error)throw error;
+  });
+  watching=id;roomPanel.close();panel.close();
+ }finally{launching=false;}
 }
 showWelcome();
 

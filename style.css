@@ -471,3 +471,6 @@ body[data-input-profile="mobile"] #manualHud #touchMove{display:grid!important;g
 #cloudRoom::backdrop {background:#0009;}
 #cloudRoom label:not([hidden]) {display:block;margin:.6rem 0;}
 #cloudRoom button,#cloudRoom input {padding:.5rem;font:inherit;}
+#sharedPlayback {position:fixed;bottom:max(.6rem,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:11000;display:grid;justify-items:center;gap:.2rem;width:max-content;max-width:94vw;padding:.4rem .8rem;border:1px solid #c8a466;border-radius:.5rem;background:#101a2ee8;color:#fff1ca;text-align:center;pointer-events:none;}
+#sharedPlayback button {pointer-events:auto;}
+#cloudRoom #battlePick {font:inherit;max-width:100%;padding:.4rem;}
