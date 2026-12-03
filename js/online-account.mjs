@@ -8,7 +8,8 @@ panel.setAttribute('aria-labelledby','cloudHeading');
 panel.innerHTML = `<h2 id="cloudHeading">Online account</h2>
 <form id="cloudLogin"><label>Email <input name="email" type="email" autocomplete="email" required></label>
 <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
-<button value="login">Sign in</button> <button value="register">Create account</button></form>
+<button value="login">Sign in</button> <button value="register">Sign up</button>
+<button type="button" id="cloudLink">Email me a sign-in link</button></form>
 <section id="cloudSigned" hidden><p id="cloudIdentity"></p>
 <label>Local career <select id="cloudLocal"></select></label>
 <button id="cloudWrite">Back up career</button>
@@ -57,7 +58,7 @@ async function connect(){
  });
  await loading;
  if(client)return;
- client=window.supabase.createClient(projectUrl,publishableKey,{auth:{storageKey:'papaherb-online-dev-v1',detectSessionInUrl:false}});
+ client=window.supabase.createClient(projectUrl,publishableKey,{auth:{storageKey:'papaherb-online-dev-v1',detectSessionInUrl:true}});
  client.auth.onAuthStateChange((event,next)=>{
   if(event==='INITIAL_SESSION'||event==='TOKEN_REFRESHED')return;
   if(roomUser&&roomUser!==next?.user.id){
@@ -77,9 +78,9 @@ el('cloudClose').onclick=()=>panel.close();
 panel.addEventListener('close',()=>{el('cloudLogin').elements.password.value='';});
 el('cloudLogin').onsubmit=e=>{e.preventDefault();const register=e.submitter?.value==='register';run(async()=>{
  const form=el('cloudLogin'), details={email:form.elements.email.value.trim(),password:form.elements.password.value};
- const {data,error}=register?await client.auth.signUp(details):await client.auth.signInWithPassword(details);
+ const {data,error}=register?await client.auth.signUp({...details,options:{emailRedirectTo:'https://papaherb.co.uk/'}}):await client.auth.signInWithPassword(details);
  if(error)throw error;form.elements.password.value='';
- if(data.session)await refresh(data.session);
+ if(data.session){await refresh(data.session);if(welcome)panel.close();}
  else status('Check your email to confirm your account, then return here to sign in.');
 });};
 el('cloudSignOut').onclick=()=>run(async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;await refresh(null);});
@@ -118,6 +119,7 @@ const roomPanel=document.createElement('dialog');
 roomPanel.id='cloudRoom';roomPanel.setAttribute('aria-labelledby','roomHeading');
 roomPanel.innerHTML=`<h2 id="roomHeading">Online lobby</h2>
 <form id="roomForm"><label>Player name <input name="nickname" autocomplete="nickname" maxlength="24" required></label>
+<label id="hostCodeChoice">Room code (optional)<input name="customCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 digits, or leave blank"></label>
 <label id="publicChoice"><input type="checkbox" name="listed"> Show in public games</label>
 <button id="roomSubmit">Host game</button></form>
 <section id="roomRoster" hidden><p id="roomCode"></p><ul id="roomPlayers"></ul>
@@ -128,13 +130,15 @@ const roomEl=id=>roomPanel.querySelector('#'+id);
 let room=null, pendingCode=null, pollTimer, roomBusy=false, roomUser=null;
 function roomMessage(msg){roomEl('roomNotice').textContent=msg;}
 function drawRoom(next){
+ roomEl('hostCodeChoice').hidden=!!pendingCode;
+ roomEl('roomForm').elements.customCode.disabled=!!pendingCode;
  room=next;roomEl('roomForm').hidden=!!room;roomEl('roomRoster').hidden=!room;roomEl('roomClose').hidden=!!room;
  roomEl('publicChoice').hidden=!!pendingCode;roomEl('roomSubmit').textContent=pendingCode?'Join game':'Host game';
  if(!room)return;
  roomEl('roomCode').textContent='Lobby '+room.code+' · '+room.players.length+'/2';
  roomEl('roomPlayers').replaceChildren(...room.players.map(p=>{const row=document.createElement('li');row.textContent=p.name+(p.host?' (host)':'')+' · '+(p.ready?'Ready':'Choosing');return row;}));
  roomEl('roomReady').textContent=room.players.find(p=>p.self)?.ready?'Cancel ready':'Ready';
- roomMessage('Development lobby. Shared combat is in development.');
+ roomMessage('Players can join and ready up. Shared battles are in development.');
 }
 async function roomRpc(action,extra={}){
  const {data,error}=await client.rpc('gladiator_lobby',{action,room_code:room?.code||pendingCode,...extra});
@@ -142,10 +146,12 @@ async function roomRpc(action,extra={}){
 }
 async function runRoom(fn){
  if(roomBusy)return;roomBusy=true;
+ const buttons=['roomReady','roomLeave','roomSubmit'].map(roomEl);
+ for(const button of buttons)button.disabled=true;
  try{await fn();}catch(e){
   if(e.message==='Lobby closed or expired'){clearInterval(pollTimer);drawRoom(null);}
   roomMessage(e.message);
- }finally{roomBusy=false;}
+ }finally{roomBusy=false;for(const button of buttons)button.disabled=false;}
 }
 function startRoomPolling(){
  clearInterval(pollTimer);
@@ -166,7 +172,7 @@ async function showRoom(code){
 }
 roomEl('roomForm').onsubmit=e=>{e.preventDefault();runRoom(async()=>{
  const f=e.currentTarget||roomEl('roomForm'),name=f.elements.nickname.value.trim();if(!name)return;
- const next=await roomRpc(pendingCode?'join':'create',{player_name:name,public_listing:!pendingCode&&f.elements.listed.checked});
+ const next=await roomRpc(pendingCode?'join':'create',{room_code:pendingCode||f.elements.customCode.value||null,player_name:name,public_listing:!pendingCode&&f.elements.listed.checked});
  sessionStorage.setItem('gladiator-name-'+roomUser,name);drawRoom(next);startRoomPolling();
 });};
 roomEl('roomReady').onclick=()=>runRoom(async()=>drawRoom(await roomRpc('ready',{is_ready:!room.players.find(p=>p.self)?.ready})));
@@ -185,3 +191,56 @@ window.setPapaherbOnlineProvider84({
  },
  joinGame:showRoom
 });
+
+let welcome=false;
+el('cloudLink').onclick=()=>run(async()=>{
+ const email=el('cloudLogin').elements.email;
+ if(!email.reportValidity())return;
+ const {error}=await client.auth.signInWithOtp({email:email.value.trim(),options:{shouldCreateUser:false,emailRedirectTo:'https://papaherb.co.uk/'}});
+ if(error)throw error;
+ status('Check your inbox for your sign-in link.');
+});
+panel.addEventListener('close',()=>{
+ welcome=false;
+ el('cloudHeading').textContent='Online account';
+ el('cloudClose').textContent='Close';
+});
+async function showWelcome(){
+ welcome=true;
+ el('cloudHeading').textContent='Welcome to Papaherb Gladiators';
+ el('cloudClose').textContent='Play offline';
+ panel.showModal();
+ controls();
+ try{
+  await connect();
+  const {data,error}=await client.auth.getSession();
+  if(error)throw error;
+  if(welcome&&data.session){panel.close();await refresh(data.session);}
+ }catch(error){status(error.message);}
+ finally{controls();}
+}
+showWelcome();
+
+window.gladiatorRankings=async function(tab){
+ if(!await currentUser())throw Error('Sign in to view online rankings.');
+ const players=new Map(), fighters=new Map();
+ const pageSize=500;
+ for(let offset=0;;offset+=pageSize){
+  const {data,error}=await client.rpc('gladiator_rankings',{season:tab==='season'})
+    .order('player_key').order('fighter').range(offset,offset+pageSize-1);
+  if(error)throw Error('Could not load rankings. Select the tab to try again.');
+  for(const record of data){
+   const key=record.player_key, id=record.fighter, name=fighterNames[characterIds.indexOf(id)];
+   const player=players.get(key)||{key,name:record.nickname,wins:0,fights:0};
+   const fighter=fighters.get(id)||{id,name,wins:0,fights:0};
+   const wins=Number(record.wins), fights=Number(record.fights);
+   player.wins+=wins;player.fights+=fights;
+   fighter.wins+=wins;fighter.fights+=fights;
+   if(wins&&(!player.fav||wins>player.fav.wins))player.fav={id,name,wins};
+   if(wins&&(!fighter.fav||wins>fighter.fav.wins))fighter.fav={id,name:record.nickname,wins};
+   players.set(key,player);fighters.set(id,fighter);
+  }
+  if(data.length<pageSize)break;
+ }
+ return [...(tab==='characters'?fighters:players).values()];
+};
