@@ -9,8 +9,13 @@ panel.innerHTML = `<h2 id="cloudHeading">Online account</h2>
 <form id="cloudLogin"><label>Email <input name="email" type="email" autocomplete="email" required></label>
 <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
 <button value="login">Sign in</button> <button value="register">Sign up</button>
+<button type="button" id="passwordReset">Set or reset my password</button>
 <button type="button" id="cloudLink">Email me a sign-in link</button></form>
 <section id="cloudSigned" hidden><p id="cloudIdentity"></p><p id="rankedRewards"></p>
+<details id="passwordSettings"><summary>Set or change password</summary>
+<form id="passwordForm"><label>New password <input name="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+<label>Confirm new password <input name="confirmPassword" type="password" autocomplete="new-password" required></label>
+<button type="submit">Save password</button></form></details>
 <label>Local career <select id="cloudLocal"></select></label>
 <button id="cloudWrite">Back up career</button>
 <p id="cloudSlot"></p><button id="cloudRestore">Restore a local copy</button>
@@ -22,12 +27,15 @@ open.id='cloudOpen'; open.type='button'; open.textContent='Online account';
 document.getElementById('account91').append(open);
 const el=id=>panel.querySelector('#'+id);
 let client, session, backup, sequence=0, busy=false, loaded=false;
+const emailLinkType=new URLSearchParams(location.hash.slice(1)).get('type');
+let passwordSetup=emailLinkType==='recovery'||emailLinkType==='magiclink';
 function status(text){el('cloudStatus').textContent=text;}
 function controls(){
  const local=el('cloudLocal');
  el('cloudWrite').disabled=busy||!loaded||!local.value;
  el('cloudRestore').disabled=busy||!loaded||!backup;
  el('cloudSignOut').disabled=busy;el('cloudClose').disabled=busy;
+ el('passwordForm').querySelector('button').disabled=busy||!session;
  for(const b of el('cloudLogin').querySelectorAll('button'))b.disabled=busy||!client;
 }
 function localChoices(){
@@ -41,7 +49,7 @@ async function refresh(next){
  el('cloudIdentity').textContent=next?.user.email||'';
  el('rankedRewards').textContent='';
  el('cloudSlot').textContent='';status('');controls();
- if(!next)return;
+ if(!next){el('passwordForm').reset();el('passwordSettings').open=false;return;}
  client.rpc('gladiator_battle_rewards').then(({data,error})=>{
   if(version===sequence&&!error&&data)el('rankedRewards').textContent='Online battles: '+data.matches+' · '+data.xp+' XP · '+data.gold+' gold';
  });
@@ -64,6 +72,7 @@ async function connect(){
  if(client)return;
  client=window.supabase.createClient(projectUrl,publishableKey,{auth:{storageKey:'papaherb-online-dev-v1',detectSessionInUrl:true}});
  client.auth.onAuthStateChange((event,next)=>{
+  if(event==='PASSWORD_RECOVERY')passwordSetup=true;
   if(event==='INITIAL_SESSION'||event==='TOKEN_REFRESHED')return;
   if(roomUser&&roomUser!==next?.user.id){
    clearInterval(pollTimer);roomUser=null;drawRoom(null);roomPanel.close();
@@ -79,13 +88,13 @@ async function run(fn){
 }
 open.onclick=()=>{panel.showModal();run(async()=>{status('Connecting…');await connect();const {data,error}=await client.auth.getSession();if(error)throw error;await refresh(data.session);});};
 el('cloudClose').onclick=()=>panel.close();
-panel.addEventListener('close',()=>{el('cloudLogin').elements.password.value='';});
+panel.addEventListener('close',()=>{el('cloudLogin').elements.password.value='';el('passwordForm').reset();el('passwordSettings').open=false;});
 el('cloudLogin').onsubmit=e=>{e.preventDefault();const register=e.submitter?.value==='register';run(async()=>{
  const form=el('cloudLogin'), details={email:form.elements.email.value.trim(),password:form.elements.password.value};
  const {data,error}=register?await client.auth.signUp({...details,options:{emailRedirectTo:'https://papaherb.co.uk/'}}):await client.auth.signInWithPassword(details);
- if(error)throw error;form.elements.password.value='';
+ if(error){if(!register&&error.code==='invalid_credentials')throw Error('Email or password was incorrect. Choose “Set or reset my password” if you need a password.');throw error;}form.elements.password.value='';
  if(data.session){await refresh(data.session);if(welcome){panel.close();await resumeSharedBattle();}}
- else status('Check your email to confirm your account, then return here to sign in.');
+ else status('Check your inbox to confirm your account once. After that, choose Sign in with the password you entered.');
 });};
 el('cloudSignOut').onclick=()=>run(async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;await refresh(null);});
 el('cloudWrite').onclick=()=>run(async()=>{
@@ -204,6 +213,21 @@ window.setPapaherbOnlineProvider84({
 });
 
 let welcome=false;
+el('passwordReset').onclick=()=>run(async()=>{
+ const email=el('cloudLogin').elements.email;
+ if(!email.reportValidity())return;
+ const {error}=await client.auth.resetPasswordForEmail(email.value.trim(),{redirectTo:'https://papaherb.co.uk/'});
+ if(error)throw error;
+ status('If this email has an account, open the password setup link in your inbox and choose a new password.');
+});
+el('passwordForm').onsubmit=e=>{e.preventDefault();run(async()=>{
+ const form=el('passwordForm');
+ if(form.elements.newPassword.value!==form.elements.confirmPassword.value)throw Error('The two passwords must match.');
+ const {error}=await client.auth.updateUser({password:form.elements.newPassword.value});
+ if(error)throw error;
+ passwordSetup=false;form.reset();el('passwordSettings').open=false;
+ status('Password saved. Next time, enter your email and password and choose Sign in.');
+});};
 el('cloudLink').onclick=()=>run(async()=>{
  const email=el('cloudLogin').elements.email;
  if(!email.reportValidity())return;
@@ -226,7 +250,13 @@ async function showWelcome(){
   await connect();
   const {data,error}=await client.auth.getSession();
   if(error)throw error;
-  if(welcome&&data.session){panel.close();await refresh(data.session);await resumeSharedBattle();}
+  if(welcome&&data.session){
+   if(passwordSetup){
+    await refresh(data.session);el('cloudHeading').textContent='Set your password';el('cloudClose').textContent='Continue to game';
+    el('passwordSettings').open=true;el('passwordForm').elements.newPassword.focus();
+    status('Choose a password to use for future sign-ins.');
+   }else{panel.close();await refresh(data.session);await resumeSharedBattle();}
+  }
  }catch(error){status(error.message);}
  finally{controls();}
 }
