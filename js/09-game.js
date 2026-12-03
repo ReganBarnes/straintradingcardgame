@@ -19,7 +19,7 @@
   if(battleIntro){if(!wasIntro)resetClock();wasIntro=true;return;}
   wasIntro=false;if(running&&!clockStart)clockStart=performance.now();
   const focus=controlledFighter()||fighters.find(a=>!a.w.ai&&a.w.id===selected)||fighters.find(a=>!a.w.ai)||fighters[selected]||fighters[0],w=focus?.w;if(!w)return;
-  const secs=clockStart?Math.floor((performance.now()-clockStart)/1000):0;
+  const secs=window.gladiatorSharedSeconds?Math.floor(window.gladiatorSharedSeconds()):clockStart?Math.floor((performance.now()-clockStart)/1000):0;
   set('clock75',Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0'));set('round75',lRules.mode==='beast'?'WAVE '+(round+1):'ROUND '+(round+1)+(lRules.rounds?' / '+lRules.rounds:''));
   set('arena75','ARENA: '+(window.arena76Name?.(lRules.arena76Active)||'Mushroom Kingdom Arena'));
   set('plate75','P'+(w.id+1)+' · '+className(w));set('level75','Lv. '+w.level);pic($('portrait75'),w);
