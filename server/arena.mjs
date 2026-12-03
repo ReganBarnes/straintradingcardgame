@@ -22,7 +22,7 @@ const wss=new WebSocketServer({server,maxPayload:8192});
 const send=(ws,msg)=>{if(ws?.readyState===1&&ws.bufferedAmount<256000)ws.send(JSON.stringify(msg));};
 const broadcast=(r,msg)=>r.players.forEach(p=>send(sockets.get(p.id),msg));
 function state(r){
- return {code:r.code,host:r.host,capacity:r.capacity,listed:r.listed,style:r.style,arena:r.arena,rounds:r.rounds,round:r.round,phase:r.phase,career:r.career,winner:r.winner??null,
+ return {beast:r.beast,beasts:r.beasts||[],code:r.code,host:r.host,capacity:r.capacity,listed:r.listed,style:r.style,arena:r.arena,rounds:r.rounds,round:r.round,phase:r.phase,career:r.career,winner:r.winner??null,
   players:r.players.map(({id,name,pick,ready,wins,build})=>({id,name,pick,ready,wins,build}))};
 }
 const roster=r=>broadcast(r,{type:'room',room:state(r)});
@@ -62,14 +62,14 @@ function careerBuild(record){
 }
 function add(r,u,pick,build){
  if(memberships.has(u.id))throw Error('Leave your current lobby first.');
- if(!fighters.includes(pick)||r.players.some(p=>p.pick===pick))throw Error('That fighter is unavailable. Choose another.');
+ if(!fighters.includes(pick))throw Error('That fighter is unavailable. Choose another.');
  if(r.phase!=='lobby'||r.players.length>=r.capacity)throw Error('This lobby is full or already fighting.');
  r.players.push({...u,pick,build:r.career?careerBuild(build):null,ready:false,wins:0});memberships.set(u.id,r);roster(r);
 }
 function start(r){
- if(r.phase!=='lobby'||r.players.length!==r.capacity||r.players.some(p=>!p.ready||!sockets.has(p.id)))throw Error('Fill every player slot and ready up first.');
- const engine=simulate(r.players.map(p=>p.pick),{style:r.style,builds:r.career?r.players.map(p=>p.build):null});
- r.engine=engine;r.round++;r.phase='battle';r.winner=null;r.frame=null;r.updated=Date.now();r.startTime=Date.now()+1500;
+ if(r.phase!=='lobby'||r.players.length<(r.beast?1:2)||r.players.some(p=>(p.id!==r.host&&!p.ready)||!sockets.has(p.id)))throw Error('Joined guests must be ready. Arena duels need at least two players.');
+ const engine=simulate(r.players.map(p=>p.pick),{beast:r.beast,wave:r.round+1,style:r.style,builds:r.career?r.players.map(p=>p.build):null});
+ r.beasts=engine.beastRoster();r.engine=engine;r.round++;r.phase='battle';r.winner=null;r.frame=null;r.updated=Date.now();r.startTime=Date.now()+1500;
  roster(r);r.timer=setInterval(()=>{
   if(Date.now()<r.startTime)return;
   if(r.players.every(p=>!sockets.has(p.id))){
@@ -80,11 +80,11 @@ function start(r){
    if(r.style==='manual')r.players.forEach((p,i)=>{
     if(p.lastInput&&Date.now()-p.lastInput>1200){engine.input(i,[],null);p.lastInput=0;}
    });
-   const result=engine.advance();r.frame=result.frame;broadcast(r,{type:'frame',frame:r.frame,fx:result.fx});
+   const result=engine.advance();if(r.beast&&result.frame.length>r.players.length+r.beasts.length){r.beasts=engine.beastRoster();roster(r);}r.frame=result.frame;broadcast(r,{type:'frame',frame:r.frame,fx:result.fx});
    if(result.winner===null)return;
-   clearInterval(r.timer);r.engine=null;r.phase='result';r.winner=result.winner;if(r.winner>=0)r.players[r.winner].wins++;
+   clearInterval(r.timer);r.engine=null;r.phase='result';r.winner=result.winner;if(r.winner>=0){if(r.beast)r.players.forEach(p=>p.wins++);else r.players[r.winner].wins++;}
    r.updated=Date.now();for(const p of r.players)p.ready=false;
-   roster(r);if(r.winner>=0&&!r.career)record(r).catch(err=>console.error('Rank recording:',err.message));
+   roster(r);if(r.winner>=0&&!r.beast&&!r.career)record(r).catch(err=>console.error('Rank recording:',err.message));
   }catch(err){console.error('Simulation:',err.message);closeRoom(r,'Battle interrupted. Please create another lobby.');}
  },50);
 }
@@ -110,13 +110,13 @@ async function flush(){
 setInterval(()=>flush().catch(e=>console.error(e.message)),15000).unref();
 function handle(ws,u,m){
  const r=memberships.get(u.id);
- if(m.type==='list'){send(ws,{type:'list',request:m.request,games:[...rooms.values()].filter(v=>v.listed&&v.phase==='lobby').map(v=>({code:v.code,host:v.players[0].name,mode:(v.style==='manual'?'Manual Battle':'Sim Battle')+(v.career?' · Career':' · Ranked'),players:v.players.length,capacity:v.capacity}))});return;}
- if(m.type==='inspect'){const v=rooms.get(m.code);send(ws,{type:'inspect',request:m.request,room:v?{capacity:v.capacity,rounds:v.rounds,arena:v.arena,style:v.style,career:v.career,taken:v.players.map(p=>p.pick)}:null});return;}
+ if(m.type==='list'){send(ws,{type:'list',request:m.request,games:[...rooms.values()].filter(v=>v.listed&&v.phase==='lobby').map(v=>({code:v.code,host:v.players[0].name,mode:v.beast?'Co-op Beast Battle':(v.style==='manual'?'Manual Battle':'Sim Battle')+(v.career?' · Career':' · Ranked'),players:v.players.length,capacity:v.capacity}))});return;}
+ if(m.type==='inspect'){const v=rooms.get(m.code);send(ws,{type:'inspect',request:m.request,room:v?{capacity:v.capacity,rounds:v.rounds,arena:v.arena,style:v.style,career:v.career,beast:v.beast,taken:[]}:null});return;}
  if(m.type==='create'){
   if(r)throw Error('Leave your current lobby first.');
   let code=m.code;if(!code){do{code=String(randomInt(100000,1000000));}while(rooms.has(code));}
   if(!/^\d{6}$/.test(code)||rooms.has(code))throw Error('Choose an unused six-digit code.');
-  const v={...settings(m),career:m.career===true,code,host:u.id,listed:!!m.listed,players:[],phase:'lobby',round:0,updated:Date.now()};
+  const v={...settings(m),...(m.beast?{capacity:8,rounds:0}:{}),beast:m.beast===true,career:m.beast===true||m.career===true,code,host:u.id,listed:!!m.listed,players:[],phase:'lobby',round:0,updated:Date.now()};
   add(v,u,m.pick,m.build);rooms.set(code,v);return;
  }
  if(m.type==='join'){const v=rooms.get(m.code);if(!v)throw Error('Lobby code not found.');add(v,u,m.pick,m.build);return;}
@@ -129,11 +129,11 @@ function handle(ws,u,m){
    p.lastInput=Date.now();r.engine.input(r.players.indexOf(p),dirs,m.action);
   }return;
  }
- if(m.type==='next'&&r.phase==='result'&&r.host===u.id&&(!r.rounds||r.round<r.rounds)){r.phase='lobby';r.frame=null;r.winner=null;roster(r);return;}
+ if(m.type==='next'&&r.phase==='result'&&r.host===u.id&&(!r.beast||r.winner===0)&&(!r.rounds||r.round<r.rounds)){r.phase='lobby';r.frame=null;r.winner=null;roster(r);return;}
  if(r.phase!=='lobby')throw Error('The round is already underway.');
  if(m.type==='pick'){
   if(p.ready)throw Error('Cancel ready before changing fighter.');
-  if(!fighters.includes(m.pick)||r.players.some(q=>q!==p&&q.pick===m.pick))throw Error('That fighter is taken.');
+  if(!fighters.includes(m.pick))throw Error('That fighter is taken.');
   p.pick=m.pick;p.build=r.career?careerBuild(m.build):null;roster(r);
  }else if(m.type==='ready'){p.ready=!p.ready;roster(r);}
  else if(m.type==='start'&&r.host===u.id)start(r);

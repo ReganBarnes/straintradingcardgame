@@ -27,12 +27,12 @@ function drawLobby(){
  if(room?.phase==='lobby'){
   root.hidden=false;lastVisible=true;page=0;fit();
   drawCards(room.players.map((p,i)=>({id:i,characterId:p.pick,n:fighterNames[characterIds.indexOf(p.pick)],p:p.name,ready:p.ready})),true);
-  text('l87type',room.career?'CAREER LOBBY':room.listed?'PUBLIC LOBBY':'PRIVATE LOBBY');text('l87connection','CODE '+room.code);
+  text('l87type',room.beast?'BEAST LOBBY':room.career?'CAREER LOBBY':room.listed?'PUBLIC LOBBY':'PRIVATE LOBBY');text('l87connection','CODE '+room.code);
   text('l87count',room.players.length+' / '+room.capacity);text('l87rounds',room.rounds?String(room.rounds):'Unlimited');
   text('l87arenaName',window.arena76Name(room.arena));text('l87style',room.style==='manual'?'Manual Battle':'Sim Battle');
   const mine=room.players.find(p=>p.id===service.id),host=room.host===service.id;
   get('l87ready').setAttribute('aria-label',mine?.ready?'Cancel ready':'Ready up');text('l87readyText',mine?.ready?'CANCEL READY':'READY UP');text('l87status',service.notice||room.players.map(p=>p.name+' · '+(p.ready?'Ready':'Not ready')).join(' / '));
-  get('l87start').disabled=!host||room.players.length!==room.capacity||!room.players.every(p=>p.ready);
+  get('l87start').disabled=!host||room.players.length<(room.beast?1:2)||!room.players.every(p=>p.id===room.host||p.ready);
   for(const key of ['style','round','arena'])for(const dir of ['Prev','Next'])get('l87'+key+dir).disabled=!host;
   get('l87paging').hidden=true;get('l87arenaDesc').hidden=room.arena==='mushroom';get('l87arenaDesc').textContent=window.arena76Name(room.arena);
   return;

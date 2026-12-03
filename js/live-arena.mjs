@@ -1,12 +1,12 @@
 const rounds=[1,3,5,10,20,0];
 const arenas=['mushroom','inferno','frozen','forest','underground','sky','forgotten','royal'];
-const defaults={capacity:2,rounds:1,arena:'mushroom',style:'sim',career:true};
+const defaults={beast:false,capacity:2,rounds:1,arena:'mushroom',style:'sim',career:true};
 export function installArena(getSession,login,getCloudCareer){
  const endpoint=document.querySelector('meta[name="gladiator-arena"]')?.content||(location.hostname==='127.0.0.1'||location.hostname==='localhost'?'ws://127.0.0.1:8850':'');
  if(!endpoint)return null;
  let ws,opening,retry,joined=false,activeRound='',selectedCode='',requests=new Map(),serial=0;
  let frameKeys=new Set(),lastDirs='',lastSent=0,loop=0,authenticatedUser;
- const svc={room:null,id:null,notice:'',editing:false,details,lobbyClick,cancelEdit(){svc.editing=false;receive(svc.room);}};window.gladiatorArena=svc;
+ const svc={hostBeast:pick=>setup(null,pick),room:null,id:null,notice:'',editing:false,details,lobbyClick,cancelEdit(){svc.editing=false;receive(svc.room);}};window.gladiatorArena=svc;
  const opts=document.createElement('section');opts.id='arenaOnlineOptions';opts.hidden=true;
  opts.innerHTML='<label>Battle style <select name="style"><option value="sim">Sim Battle</option><option value="manual">Manual Battle</option></select></label><label>Arena <select name="arena"></select></label><label>Fighters <select name="career"><option value="career">Career fighters · unranked</option><option value="ranked">Standard fighters · ranked</option></select></label><label>My career <select name="profile"></select></label><label>Room code (optional) <input name="code" maxlength="6" inputmode="numeric" placeholder="6 digits"></label><label><input name="listed" type="checkbox" checked> Show in Public Games</label>';
  $('c53dialog').append(opts);const field=n=>opts.querySelector('[name='+n+']');
@@ -42,7 +42,7 @@ export function installArena(getSession,login,getCloudCareer){
  const conf={...defaults,preferredFighter,profileName:()=>profile()?.displayName||'',previewRecord:buildFor,taken:[],guest:false,notice:'',step(key,d){if(this.guest)return;this[key]=key==='capacity'?Math.max(2,Math.min(8,this.capacity+d)):rounds[Math.max(0,Math.min(rounds.length-1,rounds.indexOf(this.rounds)+d))];quickRender();},async confirm(pick){
   if(this.pending)return;this.pending=true;
   if(field('career').value==='career'){try{sessionStorage.setItem('arenaCareerProfile:'+svc.id,field('profile').value);}catch{}}
-  try{if(svc.editing){await request('pick',{pick,build:buildFor(pick)});svc.editing=false;receive(svc.room);return;}await request(this.guest?'join':'create',{...defaults,capacity:this.capacity,rounds:this.rounds,style:field('style').value,arena:field('arena').value,code:this.guest?selectedCode:field('code').value.trim(),listed:field('listed').checked,career:field('career').value==='career',pick,build:buildFor(pick)});}
+  try{if(svc.editing){await request('pick',{pick,build:buildFor(pick)});svc.editing=false;receive(svc.room);return;}await request(this.guest?'join':'create',{...defaults,beast:this.beast,capacity:this.capacity,rounds:this.rounds,style:field('style').value,arena:field('arena').value,code:this.guest?selectedCode:field('code').value.trim(),listed:field('listed').checked,career:field('career').value==='career',pick,build:buildFor(pick)});}
   catch(e){this.notice=e.message;quickRender();}finally{this.pending=false;}
  }};
  window.gladiatorSetup=conf;
@@ -74,7 +74,7 @@ export function installArena(getSession,login,getCloudCareer){
   return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{requests.delete(id);reject(Error('The arena did not reply. Try again.'));},10000);
    requests.set(id,{resolve:v=>{clearTimeout(timer);resolve(v);},reject:e=>{clearTimeout(timer);reject(e);}});send({type,request:id,...data});});
  }
- async function setup(code){
+ async function setup(code,beastPick){
   await connect();if(svc.room)return {ok:true};
   const found=code?(await request('inspect',{code})).room:null;
   if(code&&!found)return null;
@@ -83,23 +83,25 @@ export function installArena(getSession,login,getCloudCareer){
   for(const node of opts.querySelectorAll('input,select'))node.disabled=!!code;
   cloudCareer=await getCloudCareer(svc.id);profileOptions();field('profile').disabled=false;field('career').value=conf.career?'career':'ranked';
   frontPage('home');const j=$('join84');if(j)j.hidden=true;
-  openHostModeCards();openHostSelection('online');return {ok:true};
+  if(beastPick){Object.assign(conf,{beast:true,capacity:8,rounds:0,style:'manual'});field('style').value='manual';await conf.confirm(beastPick);if(!svc.room)throw Error(conf.notice||'Could not host the beast battle.');}
+  else{openHostModeCards();openHostSelection('online');}return {ok:true};
  }
  field('profile').onchange=()=>quickRender();field('career').onchange=()=>{conf.career=field('career').value==='career';quickRender();};
  function receive(r){
   const was=svc.room;svc.room=r;joined=true;sessionStorage.setItem('gladiator-live-seat','1');svc.notice='';
   $('c53extra').hidden=true;$('setup').hidden=true;$('frontMenu').hidden=true;if($('join84'))$('join84').hidden=true;
-  if(r.phase==='lobby'&&svc.editing){conf.taken=r.players.filter(p=>p.id!==svc.id).map(p=>p.pick);$('setup').hidden=false;quickRender();return;}
+  if(r.phase==='lobby'&&svc.editing){conf.taken=[];$('setup').hidden=false;quickRender();return;}
   if(r.phase==='lobby'){
    if(was?.phase!=='lobby')stopBattle();
    $('game').hidden=false;window.refreshGladiatorLobby();return;
   }
   const key=r.code+'/'+r.round;
   if(activeRound!==key){stopBattle();activeRound=key;enterBattle(r);}
+  for(const beast of r.beasts||[]){if(!W[beast.id]){const w=Object.assign(make(beast.id,'',beast.n),beast);W.push(w);fighters.push({w,x:480,y:275,hp:w.beastHP,max:w.beastHP,heading:0,phase:0});}}
   if(r.phase==='result'){
    running=false;resetManual();cancelAnimationFrame(loop);
-   const won=r.players[r.winner];$('liveBattleStatus').textContent=(won?won.name+' wins round '+r.round:'Round '+r.round+' ended in a draw')+' · '+r.players.map(p=>p.name+' '+p.wins).join(' / ')+' · '+(r.career?'Career battle':!won?'No ranked reward':won.id===svc.id?'30 XP · 18 gold':'12 XP · 6 gold');
-   $('liveArenaExit').hidden=false;$('liveArenaNext').hidden=r.host!==svc.id||!!r.rounds&&r.round>=r.rounds;
+   const won=r.players[r.winner];$('liveBattleStatus').textContent=(r.beast?(won?'Party cleared wave ':'Party fell on wave ')+r.round:won?won.name+' wins round '+r.round:'Round '+r.round+' ended in a draw')+' · '+r.players.map(p=>p.name+' '+p.wins).join(' / ')+' · '+(r.career?'Career battle':!won?'No ranked reward':won.id===svc.id?'30 XP · 18 gold':'12 XP · 6 gold');
+   $('liveArenaNext').textContent=r.beast?'Next wave':'Next round';$('liveArenaExit').hidden=false;$('liveArenaNext').hidden=r.host!==svc.id||r.beast&&!won||!!r.rounds&&r.round>=r.rounds;
   }
  }
  function clear(){svc.editing=false;joined=false;sessionStorage.removeItem('gladiator-live-seat');svc.room=null;stopBattle();$('game').hidden=true;window.refreshGladiatorLobby();$('l87modal').hidden=true;}
@@ -107,7 +109,7 @@ export function installArena(getSession,login,getCloudCareer){
  function enterBattle(r){
   $('lobby87').hidden=true;$('l87modal').hidden=true;$('game').hidden=false;
   const me=r.players.findIndex(p=>p.id===svc.id);
-  lRules={mode:'ai',control:r.style,controlId:me,career:false,rounds:r.rounds,arena76Choice:r.arena,arena76Active:r.arena,splat:true,bars:true,reward:0};
+  lRules={mode:r.beast?'beast':'ai',control:r.style,controlId:me,career:false,rounds:r.rounds,arena76Choice:r.arena,arena76Active:r.arena,splat:true,bars:true,reward:0};
   W=r.players.map((p,i)=>Object.assign(make(i,p.name,fighterNames[characterIds.indexOf(p.pick)]),{characterId:p.pick,skin:i}));
   W.forEach((w,i)=>{if(r.career&&r.players[i].build)applyCareer(w,r.players[i].build);});
   if(r.career&&me>=0){
@@ -142,7 +144,7 @@ export function installArena(getSession,login,getCloudCareer){
    const mine=r.players.find(p=>p.id===svc.id),button=document.createElement('button');
    button.textContent='Change my gladiator';button.disabled=mine.ready;button.onclick=()=>{
     svc.editing=true;$('l87modal').hidden=true;$('lobby87').hidden=true;
-    Object.assign(conf,r,{guest:true,taken:r.players.filter(p=>p!==mine).map(p=>p.pick),notice:'Choose your gladiator'});
+    Object.assign(conf,r,{guest:true,taken:[],notice:'Choose your gladiator'});
     for(const node of opts.querySelectorAll('select,input'))node.disabled=true;
     field('profile').disabled=false;field('career').value=r.career?'career':'ranked';field('style').value=r.style;field('arena').value=r.arena;field('code').value=r.code;
     openHostModeCards();openHostSelection('online');

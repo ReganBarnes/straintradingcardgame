@@ -1,4 +1,4 @@
-import {installArena} from './live-arena.mjs?v=profile-rewards-2';
+import {installArena} from './live-arena.mjs?v=cooperative-beasts-1';
 // Development Supabase project. This key is intended for use in the browser.
 const projectUrl = 'https://wyvlchgymdgdpgizyedv.supabase.co';
 const publishableKey = 'sb_publishable_7z9YaXGbqMbvo-kHRQyUTA_mix4G3M4';
