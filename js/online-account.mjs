@@ -139,10 +139,11 @@ roomPanel.innerHTML=`<h2 id="roomHeading">Online lobby</h2>
 <label>Gladiator <select id="battlePick" disabled></select></label>
 <button id="roomReady">Ready</button> <button id="startShared" hidden>Start shared battle</button>
 <button id="roomLeave">Leave lobby</button></section>
-<p role="status" id="roomNotice"></p><button id="roomClose">Back</button>`;
+<p role="status" id="roomNotice"></p><p role="alert" id="roomError" hidden></p><button id="roomClose">Back</button>`;
 document.body.append(roomPanel);
 const roomEl=id=>roomPanel.querySelector('#'+id);
 let room=null, pendingCode=null, pollTimer, roomBusy=false, roomUser=null;
+let roomVersion=0,pollPending=false;
 function roomMessage(msg){roomEl('roomNotice').textContent=msg;}
 function drawRoom(next){
  roomEl('hostCodeChoice').hidden=!!pendingCode;
@@ -160,14 +161,30 @@ async function roomRpc(action,extra={}){
  if(error)throw Error(error.message);return data;
 }
 async function runRoom(fn){
- if(roomBusy)return;roomBusy=true;
+ if(roomBusy)return;roomBusy=true;roomVersion++;
+ roomEl('roomError').hidden=true;
  roomEl('battlePick').disabled=true;
  const buttons=['roomReady','roomLeave','roomSubmit','startShared'].map(roomEl);
  for(const button of buttons)button.disabled=true;
  try{await fn();}catch(e){
   if(e.message==='Lobby closed or expired'){clearInterval(pollTimer);drawRoom(null);}
-  roomMessage(e.message);
+  roomEl('roomError').textContent=e.message;roomEl('roomError').hidden=false;
  }finally{roomBusy=false;for(const button of buttons)button.disabled=false;if(room&&battleInfo)updateBattleControls();}
+}
+async function pollRoom(){
+ if(pollPending||roomBusy||!room||!roomPanel.open||document.hidden)return;
+ const version=roomVersion,code=room.code;
+ const current=()=>version===roomVersion&&room?.code===code&&roomPanel.open;
+ pollPending=true;
+ try{
+  const next=await roomRpc('poll');
+  if(!current())return;
+  await syncBattle(null,version,next);
+ }catch(e){
+  if(!current())return;
+  if(e.message==='Lobby closed or expired'){clearInterval(pollTimer);drawRoom(null);}
+  roomMessage(e.message);
+ }finally{pollPending=false;}
 }
 function startRoomPolling(){
  clearInterval(pollTimer);
@@ -175,15 +192,16 @@ function startRoomPolling(){
  roomEl('battlePick').disabled=true;
  roomEl('roomReady').disabled=true;
  syncBattle().catch(e=>roomMessage(e.message));
- pollTimer=setInterval(()=>{if(room&&roomPanel.open&&!document.hidden)runRoom(async()=>{drawRoom(await roomRpc('poll'));await syncBattle();});},2500);
+ pollTimer=setInterval(pollRoom,2500);
 }
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollRoom();});
 async function currentUser(){
  await connect();const {data,error}=await client.auth.getSession();if(error)throw error;return data.session?.user;
 }
 async function showRoom(code){
  const user=await currentUser();
  if(!user){open.click();return {ok:false,message:'Sign in under Online account, then try again.'};}
- pendingCode=code;roomUser=user.id;drawRoom(null);roomMessage('Checking your lobby...');
+ pendingCode=code;roomUser=user.id;roomVersion++;roomEl('roomError').hidden=true;drawRoom(null);roomMessage('Checking your lobby...');
  roomEl('roomForm').hidden=true;roomPanel.showModal();
  const previous=await roomRpc('resume');
  if(previous){drawRoom(previous);startRoomPolling();return {ok:!code||previous.code===code,message:code&&previous.code!==code?'Leave your current lobby first.':''};}
@@ -273,11 +291,12 @@ function updateBattleControls(){
  roomEl('startShared').hidden=!room.players.find(p=>p.self)?.host;
  roomEl('startShared').disabled=roomBusy||!(mine.ready&&other?.ready&&mine.pick&&other?.pick);
 }
-async function syncBattle(pick=null){
+async function syncBattle(pick=null,version=roomVersion,roster=null){
  const code=room?.code;if(!code||watching)return;
  const {data,error}=await client.rpc('gladiator_battle_room',{code_in:code,pick_in:pick});
- if(room?.code!==code)return;
+ if(room?.code!==code||roomVersion!==version||!roomPanel.open)return;
  if(error)throw error;
+ if(roster)drawRoom(roster);
  battleInfo=data;updateBattleControls();
  if(data.match){await watchBattle(data.match);return;}
  const mine=data.players.find(p=>p.self);
