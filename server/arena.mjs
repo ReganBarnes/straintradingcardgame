@@ -56,9 +56,9 @@ function careerBuild(record){
  if(!record||typeof record!=='object')return null;
  const whole=(v,min,max)=>Number.isFinite(v)?Math.min(max,Math.max(min,Math.floor(v))):min;
  const strings=(v,n)=>Array.isArray(v)?v.slice(0,n).filter(s=>typeof s==='string'&&s.length<=80):[];
- return {level:whole(record.level,1,10000),s:Array.from({length:5},(_,i)=>whole(record.s?.[i],1,10)),
+ return {level:whole(record.level,1,10000),s:Array.from({length:7},(_,i)=>whole(record.s?.[i],1,10)),
   sw:whole(record.sw,0,4),sh:whole(record.sh,0,3),signature:whole(record.signature,0,1),
-  relics:whole(record.relics,0,3),skills:strings(record.skills,30),loadout:strings(record.loadout,8)};
+  relics:whole(record.relics,0,3),armourOwned:whole(record.armourOwned,0,1023),armourEquipped:whole(record.armourEquipped,0,1023),skills:strings(record.skills,30),loadout:strings(record.loadout,8)};
 }
 function add(r,u,pick,build){
  if(memberships.has(u.id))throw Error('Leave your current lobby first.');

@@ -20,11 +20,12 @@ export function installArena(getSession,login){
  function buildFor(pick){
   const a=loadCareers().accounts.find(a=>a.id===field('profile').value);
   const r=a?.characters?.[pick];if(!r||field('career').value!=='career')return null;
-  const {level,s,sw,sh,relics,skills,signature,loadout}=r;
-  return {level,s,sw,sh,relics,skills,signature,loadout};
+  const {level,s,sw,sh,relics,armourOwned,armourEquipped,skills,signature,loadout}=r;
+  return {level,s,sw,sh,relics,armourOwned,armourEquipped,skills,signature,loadout};
  }
  const conf={...defaults,previewRecord:buildFor,taken:[],guest:false,notice:'',step(key,d){if(this.guest)return;this[key]=key==='capacity'?Math.max(2,Math.min(8,this.capacity+d)):rounds[Math.max(0,Math.min(rounds.length-1,rounds.indexOf(this.rounds)+d))];quickRender();},async confirm(pick){
   if(this.pending)return;this.pending=true;
+  if(field('career').value==='career'){try{sessionStorage.setItem('arenaCareerProfile:'+svc.id,field('profile').value);}catch{}}
   try{if(svc.editing){await request('pick',{pick,build:buildFor(pick)});svc.editing=false;receive(svc.room);return;}await request(this.guest?'join':'create',{...defaults,capacity:this.capacity,rounds:this.rounds,style:field('style').value,arena:field('arena').value,code:this.guest?selectedCode:field('code').value.trim(),listed:field('listed').checked,career:field('career').value==='career',pick,build:buildFor(pick)});}
   catch(e){this.notice=e.message;quickRender();}finally{this.pending=false;}
  }};
@@ -92,6 +93,12 @@ export function installArena(getSession,login){
   lRules={mode:'ai',control:r.style,controlId:me,career:false,rounds:r.rounds,arena76Choice:r.arena,arena76Active:r.arena,splat:true,bars:true,reward:0};
   W=r.players.map((p,i)=>Object.assign(make(i,p.name,fighterNames[characterIds.indexOf(p.pick)]),{characterId:p.pick,skin:i}));
   W.forEach((w,i)=>{if(r.career&&r.players[i].build)applyCareer(w,r.players[i].build);});
+  if(r.career&&me>=0){
+   let profileId=field('profile').value;
+   try{profileId=sessionStorage.getItem('arenaCareerProfile:'+svc.id)??profileId;}catch{}
+   const saved=loadCareers().accounts.find(a=>a.id===profileId)?.characters?.[W[me].characterId];
+   if(saved){W[me].gold=saved.gold;W[me].xp=saved.xp;W[me].career66={xpSpent90:saved.career66?.xpSpent90||0};}
+  }
   fighters=W.map(w=>({w,hp:maxHP(w),max:maxHP(w),stamina:staminaMax(w),maxStamina:staminaMax(w),x:480,y:275,heading:0,phase:0}));
   selected=me;round=r.round-1;testMode=true;order=[];particles=[];magicImpacts=[];greenHits=[];finishDelay=0;battleIntro=null;running=true;roundRewards=[];setScreen('arena');render();prepareManual();frameKeys=new Set();
   const bar=document.createElement('aside');bar.id='liveArenaBar';bar.innerHTML='<span id="liveBattleStatus"></span> <button id="liveArenaNext" hidden>Next round</button> <button id="liveArenaExit" hidden>Return to menu</button>';
