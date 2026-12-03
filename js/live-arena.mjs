@@ -36,8 +36,8 @@ export function installArena(getSession,login,getCloudCareer){
  function buildFor(pick){
   const a=profile();
   const r=a?.characters?.[pick];if(!r||field('career').value!=='career')return null;
-  const {level,s,sw,sh,relics,armourOwned,armourEquipped,skills,signature,loadout}=r;
-  return {level,s,sw,sh,relics,armourOwned,armourEquipped,skills,signature,loadout};
+  const {level,s,sw,rw,sh,relics,armourOwned,armourEquipped,skills,signature,loadout}=r;
+  return {level,s,sw,rw,sh,relics,armourOwned,armourEquipped,skills,signature,loadout};
  }
  const conf={...defaults,preferredFighter,profileName:()=>profile()?.displayName||'',previewRecord:buildFor,taken:[],guest:false,notice:'',step(key,d){if(this.guest)return;this[key]=key==='capacity'?Math.max(2,Math.min(8,this.capacity+d)):rounds[Math.max(0,Math.min(rounds.length-1,rounds.indexOf(this.rounds)+d))];quickRender();},async confirm(pick){
   if(this.pending)return;this.pending=true;
