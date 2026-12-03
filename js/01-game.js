@@ -21,10 +21,38 @@ function syncCareerRules(){const on=$('lCareer').checked;for(const [id,value] of
 function save(){if(testMode)return;persistCareers();storeCheckpoint({W,round,lRules,roundRewards,upgradeCursor});queueDiskSave();}function enter(){ $('frontMenu').hidden=true;$('setup').hidden=true;$('game').hidden=false;setScreen(lRules.mode==='beast'&&lRules.beastRun&&!lRules.beastDefeat?'ready':round>0?'upgrade':'ready');render();draw();save()}$('start').onclick=()=>{W=colors.map((_,i)=>make(i,$('p'+i).value.trim(),$('n'+i).value.trim()));round=0;enter()};$('test').onclick=()=>{testMode=true;lRules.splat=$('lSplat').checked;W=Array.from({length:1+Math.max(1,aiCount())},(_,i)=>i===0?make(i,$('p0').value.trim()||'You',$('n0').value.trim()||'Papa Herb'):make(i,'','Papa Herb · AI '+i));W.forEach(w=>{w.gold=+$('lGold').value;w.characterId=characterIds[w.id===0?(picks[0]??0):w.id%characterIds.length];w.n=w.id===0?($('n0').value.trim()||fighterNames[picks[0]??0]):fighterNames[w.id%characterIds.length]+' · AI '+w.id;w.skin=w.id});round=0;selected=0;upgradeCursor=0;roundRewards=[];fighters=[];enter();note('Easy practice: weaker AI rivals. Progress does not overwrite your saved season.')};$('resume').onclick=()=>{try{let a=readCheckpoint();if(!a||!a.W?.length)throw 0;testMode=false;W=a.W;round=a.round;lRules={...lRules,...a.lRules,mode:a.lRules?.mode==='beast'?'beast':'ai',bars:menuPrefs.bars,splat:menuPrefs.splat};roundRewards=Array.isArray(a.roundRewards)?a.roundRewards:[];upgradeCursor=Math.max(0,Math.min(W.filter(w=>!w.ai).length,a.upgradeCursor||0));selected=0;restoreCareerSeason();enter()}catch(e){alert('No saved season found.')}};$('reset').onclick=()=>returnMainMenu();function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function humans(){return W.filter(w=>!w.ai)}
 function complete(){return !!lRules.beastDefeat||(lRules.rounds>0&&round>=lRules.rounds)}
 function setScreen(name){screen=name;$('game').dataset.screen=name;$('arenaScreen').hidden=name!=='arena';$('managementScreen').hidden=name==='arena';$('readyScreen').hidden=name!=='ready';$('upgradeScreen').hidden=name!=='upgrade';if(name!=='arena'){$('managementScreen').scrollTop=0;resetManual();}}
-function requestGameFullscreen(){if(!document.fullscreenElement&&$('game').requestFullscreen){try{let promise=$('game').requestFullscreen();if(promise&&promise.catch)promise.catch(()=>{});}catch(e){}}}
-function toggleGameFullscreen(){if(document.fullscreenElement){let promise=document.exitFullscreen?.();promise?.catch?.(()=>{});}else requestGameFullscreen();}
-function fullscreenText(){let t=document.fullscreenElement?'Exit fullscreen':'Fullscreen';$('arenaFullscreen').textContent=t;$('manageFullscreen').textContent=t;}
-$('arenaFullscreen').onclick=$('manageFullscreen').onclick=toggleGameFullscreen;document.addEventListener('fullscreenchange',fullscreenText);
+function standaloneGame(){return navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;}
+function activeFullscreen(){return document.fullscreenElement||document.webkitFullscreenElement;}
+function fullscreenHelp(){
+ const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ $('fullscreenHint').textContent=ios?'In Safari, tap Share, then Add to Home Screen. If offered, leave Open as Web App on. Launch Gladiators from its Home Screen icon.':'This browser could not enter fullscreen. Try opening the game directly in a browser window.';
+ const dialog=$('fullscreenHelp');if(!dialog.open)dialog.showModal();
+}
+async function requestGameFullscreen(showHelp=false){
+ if(activeFullscreen()||standaloneGame())return;
+ const root=document.documentElement;
+ try{
+  if(root.requestFullscreen&&document.fullscreenEnabled!==false)await root.requestFullscreen();
+  else if(root.webkitRequestFullscreen&&document.webkitFullscreenEnabled!==false)await root.webkitRequestFullscreen();
+  else if(showHelp)fullscreenHelp();
+ }catch(error){if(showHelp)fullscreenHelp();}
+}
+async function toggleGameFullscreen(){
+ if(activeFullscreen()){
+  const exit=document.exitFullscreen||document.webkitExitFullscreen;
+  try{await exit.call(document);}catch(error){fullscreenText();}
+ }else await requestGameFullscreen(true);
+}
+function fullscreenText(){
+ for(const id of ['homeFullscreen','arenaFullscreen','manageFullscreen']){
+  const button=$(id);button.textContent=standaloneGame()?'App fullscreen':activeFullscreen()?'Exit fullscreen':'Fullscreen';
+  button.disabled=standaloneGame();
+ }
+}
+$('homeFullscreen').onclick=$('arenaFullscreen').onclick=$('manageFullscreen').onclick=toggleGameFullscreen;
+document.addEventListener('fullscreenchange',fullscreenText);
+document.addEventListener('webkitfullscreenchange',fullscreenText);
+fullscreenText();
 $('cameraTarget').onchange=()=>{selected=Number($('cameraTarget').value);};
 function renderResults(){if(!roundRewards.length){$('results').innerHTML='<p class=muted>Previous round results are unavailable in this older save. Your current progress is retained.</p>';return;}let current=humans()[upgradeCursor];$('results').innerHTML='<table><tr><th>Place</th><th>Warrior</th><th>Gold</th><th>XP</th></tr>'+roundRewards.map(r=>{let w=W[r.id];return `<tr class="${current?.id===r.id?'mine':''}"><td class="${r.place===1?'winner':''}">${r.place===1?'🏆 1':r.place}</td><td>${esc(w.n)}<br><small class=muted>${esc(w.p)}</small></td><td>+${r.gold}</td><td>+${r.xp}</td></tr>`}).join('')+'</table>';}
 let previewPlayer=null,previewGearKey='';
