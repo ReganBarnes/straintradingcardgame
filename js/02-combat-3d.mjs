@@ -322,7 +322,7 @@ function equipment(m,a){
  if(m.forgeKey!==key){
   removeForge(m);m.forgeKey=key;
   const hands=m.forgeHands={};
-  for(const [kind,tier,hand,socket] of [['melee',weapon,m.hand,m.gripSockets?.right],['ranged',legacyRanged(w)?rw-5:Math.max(0,rw-5),m.hand,m.gripSockets?.right],['shield',shield,m.off,m.gripSockets?.left]]){
+  for(const [kind,tier,hand,socket] of [['melee',weapon,m.hand,m.gripSockets?.right],['ranged',rw-5,m.hand,m.gripSockets?.right],['shield',shield,m.off,m.gripSockets?.left]]){
    if(tier<0||!hand)continue;
    const g=hands[kind]=forgeModel(ci,tier,kind);hand.add(g);
    if(socket){g.position.copy(socket.center);g.quaternion.copy(socket.q);}

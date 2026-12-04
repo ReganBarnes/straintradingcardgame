@@ -93,7 +93,7 @@ outbox.exec('create table if not exists pending(id text primary key, result text
 let flushing=false;
 function record(r,eliminations){
  const id=randomUUID();
- outbox.prepare('insert into pending values(?,?)').run(id,JSON.stringify({match_in:id,players_in:r.players.map(p=>p.id),picks_in:r.players.map(p=>p.pick),winner_in:r.winner,eliminations_in:eliminations,mode_in:r.beast?'beast':r.career?'career':'ranked'}));
+ outbox.prepare('insert into pending values(?,?)').run(id,JSON.stringify({match_in:id,players_in:r.players.map(p=>p.id),picks_in:r.players.map(p=>p.pick),winner_in:r.winner,eliminations_in:eliminations,mode_in:r.beast?'beast':r.career&&!r.listed?'career':'ranked'}));
  flush().catch(err=>console.error('Reward recording:',err.message));
 }
 async function flush(){

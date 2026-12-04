@@ -1,4 +1,4 @@
-import {installArena} from './live-arena.mjs?v=arena-payouts-1';
+import {installArena} from './live-arena.mjs?v=account-careers-2';
 // Development Supabase project. This key is intended for use in the browser.
 const projectUrl = 'https://wyvlchgymdgdpgizyedv.supabase.co';
 const publishableKey = 'sb_publishable_7z9YaXGbqMbvo-kHRQyUTA_mix4G3M4';
@@ -22,9 +22,8 @@ panel.innerHTML = `<h2 id="cloudHeading">Online account</h2>
 <label>Confirm new password <input name="confirmPassword" type="password" autocomplete="new-password" required></label>
 <label id="passwordCode" hidden>Email verification code <input name="nonce" inputmode="numeric" autocomplete="one-time-code"></label>
 <button type="submit">Save password</button><button type="button" id="resendCode" hidden>Send another code</button></form></details>
-<label>Local career <select id="cloudLocal"></select></label>
-<button id="cloudWrite">Back up career</button>
-<p id="cloudSlot"></p><button id="cloudRestore">Restore a local copy</button>
+<p id="cloudSlot"></p><button id="cloudRetry">Retry account save</button>
+<button id="migrateCareer" hidden>Import previous career from this device</button>
 <button id="cloudSignOut">Sign out</button></section>
 <p role="status" aria-live="polite" id="cloudStatus"></p><button id="cloudClose">Close</button>`;
 document.body.append(panel);
@@ -71,18 +70,82 @@ function showIdentity(user,name){
 }
 function status(text){el('cloudStatus').textContent=text;}
 function controls(){
- const local=el('cloudLocal');
- el('cloudWrite').disabled=busy||!loaded||!local.value;
- el('cloudRestore').disabled=busy||!loaded||!backup;
- el('cloudSignOut').disabled=busy;el('cloudClose').disabled=busy;
+ el('cloudClose').hidden=!loaded;el('cloudClose').disabled=busy;el('cloudSignOut').disabled=busy;el('cloudRetry').disabled=busy||!session;
  el('passwordForm').querySelector('button').disabled=busy||!session;
  for(const b of el('cloudLogin').querySelectorAll('button'))b.disabled=busy||!client;
 }
-function localChoices(){
- const select=el('cloudLocal'), previous=select.value;
- select.replaceChildren(...loadCareers().accounts.map(a=>new Option(a.displayName,a.id)));
- if([...select.options].some(o=>o.value===previous))select.value=previous;
+let legacy=null,dirty=false,conflict=false,saving=null,timer=null,lastSaved='';
+const saveNotice=document.createElement('button');
+saveNotice.hidden=true;saveNotice.type='button';saveNotice.style.cssText='position:fixed;bottom:8px;right:8px;z-index:99999';
+saveNotice.onclick=()=>open.click();document.body.append(saveNotice);
+function installCareer(portable,name){
+ const a=structuredClone(portable.careers.accounts[0]);
+ a.displayName=name;a.key=accountKey(name);careerMemory={schema:1,accounts:[a]};
+ sessionMemory=validatedCheckpoint(portable.checkpoint,[a])||false;
+ if(sessionMemory)for(const w of sessionMemory.W)if(w.accountId===a.id){w.p=name;w.accountName=name;}
+ for(const id of ['careerAccount66','p0','saveAccount','profileLookup']){const field=document.getElementById(id);if(field){field.value=name;if(id==='careerAccount66'||id==='p0')field.readOnly=true;}}
+ refreshResume();
 }
+function hydrate(row,name){
+ legacy=null;
+ try{
+  const old=JSON.parse(localStorage.getItem(CAREER_KEY)||'null')?.accounts?.find(a=>accountKey(a.displayName)===accountKey(name));
+  if(old){
+   old.preferredFighter??=localStorage.getItem('phLastFighter:'+accountKey(name));
+   old.friends93??=JSON.parse(localStorage.getItem('phLeaderboardFriends93')||'{}')[accountKey(name)]||[];
+   const checkpoint=JSON.parse(localStorage.getItem('phGlory')||'null');
+   legacy={careers:{accounts:[old]},checkpoint:checkpoint?.W?.some(w=>w.accountId===old.id)?checkpoint:null};
+  }
+ }catch{}
+ if(row)validatePortable(JSON.stringify(row.portable));
+ const portable=row?.portable||legacy||{careers:{accounts:[{id:identity.id,displayName:name,characters:{}}]}};
+ installCareer(portable,name);
+ backup=row;loaded=true;conflict=false;
+ if(!row&&legacy)careerAccount(name).deviceImported=true;
+ el('migrateCareer').hidden=!row||!legacy||!!careerAccount(name).deviceImported;
+ lastSaved=row?JSON.stringify(snapshot()):'';dirty=!row;
+ el('cloudSlot').textContent='Progress saves automatically to '+name+'.';
+}
+function snapshot(){
+ const a=careerAccount(identity.name);
+ return {format:'Papaherb Gladiators local career',schema:1,accountName:identity.name,careers:{schema:1,accounts:[a]},checkpoint:validatedCheckpoint(readCheckpoint(),[a])};
+}
+function queueSave(){
+ if(!loaded)return;dirty=true;clearTimeout(timer);
+ if(!conflict)timer=setTimeout(()=>flushSave().catch(()=>{}),200);
+}
+window.gladiatorQueueAccountSave=queueSave;
+async function flushSave(){
+ clearTimeout(timer);if(!loaded)return;
+ if(saving)return saving;
+ if(conflict)throw Error('A newer account save exists. Open Online account to reload it.');
+ const owner=session.user.id;
+ saving=(async()=>{
+  while(dirty&&loaded&&session.user.id===owner){
+   dirty=false;
+   const portable=structuredClone(snapshot()),raw=JSON.stringify(portable);
+   if(raw===lastSaved)continue;
+   const table=client.from('gladiator_cloud_saves');
+   const query=backup?table.update({portable}).eq('owner_id',owner).eq('revision',backup.revision):table.insert({portable,});
+   const {data,error}=await query.select('revision,updated_at').maybeSingle();
+   if(!loaded||session.user.id!==owner)return;
+   conflict=error?.code==='23505'||(!data&&!error);
+   if(conflict)throw Error('Another device saved newer progress. Open Online account to reload it.');
+   if(error)throw error;
+   backup=data;lastSaved=raw;saveNotice.hidden=true;
+   el('cloudSlot').textContent='Saved to '+identity.name+' at '+new Date(data.updated_at).toLocaleTimeString()+'.';
+  }
+ })().catch(error=>{
+  dirty=true;saveNotice.hidden=false;saveNotice.textContent=conflict?'Account save conflict':'Account save pending';
+  el('cloudSlot').textContent=error.message;
+  if(!conflict)timer=setTimeout(()=>flushSave().catch(()=>{}),5000);
+  throw error;
+ }).finally(()=>{saving=null;});
+ return saving;
+}
+window.addEventListener('online',()=>flushSave().catch(()=>{}));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushSave().catch(()=>{});});
+window.addEventListener('beforeunload',e=>{if(dirty||saving){e.preventDefault();e.returnValue='';}});
 let rewardOwner=null,rewardTotals={};
 function applyOnlineCredit(account){
  if(!rewardOwner||accountKey(account.displayName)!==accountKey(rewardOwner.name))return;
@@ -104,6 +167,7 @@ async function syncPayouts(){
 }
 window.gladiatorSyncPayouts=()=>syncPayouts().catch(()=>{});
 async function refresh(next){
+ if(loaded&&next?.user.id===session?.user.id)return;
  const version=++sequence;session=next;backup=null;loaded=false;
  el('cloudSigned').hidden=!next;el('cloudLogin').hidden=!!next;
  el('cloudIdentity').textContent=next?.user.email||'';
@@ -118,14 +182,11 @@ async function refresh(next){
  }
  if(version!==sequence)return;
  showIdentity(next.user,name);
- await syncPayouts();if(version!==sequence)return;
- localChoices();status('Loading your private backup…');
+ if(!name){status(nameMessage||'Choose your permanent online account name.');return;}
  const {data,error}=await client.from('gladiator_cloud_saves').select('revision,updated_at,portable').eq('owner_id',next.user.id).maybeSingle();
  if(version!==sequence)return;
- if(error){status('Could not load your backup. Reopen this panel to retry.');return;}
- backup=data;loaded=true;
- el('cloudSlot').textContent=data?'Cloud backup: '+data.portable.accountName+' · '+new Date(data.updated_at).toLocaleString():'No cloud backup yet.';
- status(nameMessage||(!name?'Choose your permanent online account name.':'Private career backups include your saved fighters and career progress. Active battles are saved on this device.'));controls();
+ if(error)throw Error('Your account save could not load. Choose Retry account save.');
+ hydrate(data,name);await flushSave();await syncPayouts();controls();
 }
 let loading;
 async function connect(){
@@ -143,7 +204,7 @@ async function connect(){
   if(roomUser&&roomUser!==next?.user.id){
    clearInterval(pollTimer);roomUser=null;drawRoom(null);roomPanel.close();
   }
-  if(!busy&&!welcome&&next?.user.id!==session?.user.id){sequence++;backup=null;loaded=false;controls();setTimeout(()=>refresh(next).catch(e=>status(e.message)),0);}
+  if(!busy&&!welcome&&next?.user.id!==session?.user.id){loaded=false;location.reload();}
  });
 }
 async function run(fn){
@@ -160,7 +221,7 @@ el('cloudLogin').onsubmit=e=>{e.preventDefault();const register=registering;run(
  if(register&&(details.password!==form.elements.confirmation.value||form.elements.accountName.value.trim().length<2))throw Error('Enter an account name of at least two characters and make sure both passwords match.');
  const {data,error}=register?await client.auth.signUp({...details,options:{emailRedirectTo:redirectTo,data:{signup_name:form.elements.accountName.value.trim()}}}):await client.auth.signInWithPassword(details);
  if(error){if(error.code==='email_not_confirmed')el('resendSignup').hidden=false;if(!register&&error.code==='invalid_credentials')throw Error('Email or password was incorrect. Choose “Set or reset my password” if you need a password.');throw error;}form.elements.password.value='';
- if(data.session){await refresh(data.session);if(welcome&&identity){panel.close();await resumeSharedBattle();}}
+ if(data.session){await refresh(data.session);if(welcome&&loaded){panel.close();await resumeSharedBattle();}}
  else {signupMode(false);el('resendSignup').hidden=false;status('Check your inbox to confirm a new account once. If you already registered, use Sign in or Set or reset my password.');}
 });};
 el('resendSignup').onclick=()=>run(async()=>{
@@ -170,40 +231,13 @@ el('resendSignup').onclick=()=>run(async()=>{
 });
 el('claimName').onsubmit=e=>{e.preventDefault();run(async()=>{
  const user=session.user,name=await claim(user,el('claimName').elements.accountName.value);
- showIdentity(user,name);status('Account name saved.');
- if(welcome&&!passwordSetup){panel.close();await resumeSharedBattle();}
+ await refresh(session);status('Account name saved.');
+ if(welcome&&loaded&&!passwordSetup){panel.close();await resumeSharedBattle();}
 });};
-el('cloudSignOut').onclick=()=>run(async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;liveArena?.close();await refresh(null);});
-el('cloudWrite').onclick=()=>run(async()=>{
- const user=session?.user.id, a=loadCareers().accounts.find(a=>a.id===el('cloudLocal').value);
- if(!a||!user||!loaded)return;
- if(backup&&!window.confirm('Replace the cloud backup of '+backup.portable.accountName+' with '+a.displayName+'?'))return;
- const portable={format:'Papaherb Gladiators local career',schema:1,savedAt:new Date().toISOString(),accountName:a.displayName,careers:{schema:1,accounts:[a]},checkpoint:null};
- validatePortable(JSON.stringify(portable));
- const table=client.from('gladiator_cloud_saves');
- const query=backup?table.update({portable}).eq('owner_id',user).eq('revision',backup.revision):table.insert({portable});
- const {data,error}=await query.select('revision').maybeSingle();
- if(user!==session?.user.id)return;
- await refresh(session);
- if(error?.code==='23505'||(!error&&!data))throw Error('Your cloud backup changed on another device. Review the latest copy before saving again.');
- if(error)throw error;
- status('Career backed up.');
-});
-el('cloudRestore').onclick=()=>run(async()=>{
- if(!backup||!loaded)return;
- const raw=JSON.stringify(backup.portable);validatePortable(raw);
- const a=JSON.parse(raw).careers.accounts[0], existing=loadCareers();
- const original=a.displayName;let counter=1;
- while(existing.accounts.some(old=>old.key===accountKey(a.displayName))){
-  const suffix=' ('+(++counter)+')';a.displayName=original.slice(0,24-suffix.length)+suffix;
- }
- a.key=accountKey(a.displayName);
- if(existing.accounts.some(old=>old.id===a.id))a.id=crypto.randomUUID();
- if(!writeCareers({...existing,accounts:[...existing.accounts,a]}))throw Error('Device storage is full. Your cloud backup is still available.');
- localChoices();status('Restored '+a.displayName+'. Select it in Career Mode.');
-});
-
-
+el('cloudSignOut').onclick=()=>run(async()=>{await flushSave();const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;loaded=false;location.reload();});
+el('cloudRetry').onclick=()=>run(async()=>{if(conflict){if(confirm('Load the newer account save and discard this tab’s unsaved changes?')){dirty=false;location.reload();}return;}if(loaded)await flushSave();else await refresh(session);});
+el('migrateCareer').onclick=()=>run(async()=>{if(!legacy||!confirm('Replace the online career with the previous career for this account on this device?'))return;await flushSave();installCareer(legacy,identity.name);legacy=null;careerAccount(identity.name).deviceImported=true;el('migrateCareer').hidden=true;queueSave();await flushSave();location.reload();});
+panel.addEventListener('cancel',e=>{if(!loaded)e.preventDefault();});
 // The existing Host and Join screens share the same authenticated development lobby.
 const roomPanel=document.createElement('dialog');
 roomPanel.id='cloudRoom';roomPanel.setAttribute('aria-labelledby','roomHeading');
@@ -301,12 +335,7 @@ roomEl('roomLeave').onclick=()=>runRoom(async()=>{await roomRpc('leave');clearIn
 roomEl('roomClose').onclick=()=>roomPanel.close();
 roomPanel.addEventListener('cancel',e=>{if(room)e.preventDefault();});
 roomPanel.addEventListener('close',()=>{clearInterval(pollTimer);});
-const liveArena=installArena(async()=>{await connect();const {data,error}=await client.auth.getSession();if(error)throw error;return data.session;},()=>open.click(),async owner=>{
- if(loaded&&session?.user?.id===owner)return backup?.portable?.careers?.accounts?.[0]||null;
- const {data,error}=await client.from('gladiator_cloud_saves').select('portable').eq('owner_id',owner).maybeSingle();
- if(error)throw Error('Could not load your cloud career. Try again.');
- return data?.portable?.careers?.accounts?.[0]||null;
-});
+const liveArena=installArena(async()=>{await connect();const {data,error}=await client.auth.getSession();if(error)throw error;return data.session;},()=>open.click());
 const onlineHost=document.querySelector('[data-host-mode="online"]');
 onlineHost.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();
  (liveArena?liveArena.setup(null):showRoom(null)).catch(err=>{if(!roomPanel.open)roomPanel.showModal();roomEl('roomClose').hidden=false;roomMessage(err.message);});
@@ -361,7 +390,7 @@ panel.addEventListener('close',()=>{
 async function showWelcome(){
  welcome=true;
  el('cloudHeading').textContent='Sign in or sign up';
- el('cloudClose').textContent='Play offline';
+ el('cloudClose').textContent='Continue to game';
  panel.showModal();
  controls();
  try{
@@ -373,7 +402,7 @@ async function showWelcome(){
     await refresh(data.session);el('cloudHeading').textContent='Set your password';el('cloudClose').textContent='Continue to game';
     el('passwordSettings').open=true;el('passwordForm').elements.newPassword.focus();
     status('Choose a password to use for future sign-ins.');
-   }else{await refresh(data.session);if(identity){panel.close();await resumeSharedBattle();}}
+   }else{await refresh(data.session);if(loaded){panel.close();await resumeSharedBattle();}}
   }
  }catch(error){status(error.message);}
  finally{controls();}
@@ -422,7 +451,7 @@ async function watchBattle(id){
   const {data,error}=await client.rpc('gladiator_watch_battle',{id_in:id});
   const received=performance.now();
   if(error||!data)throw Error('Could not load your battle. Reopen the lobby to retry.');
-  const {playSharedBattle}=await import('./shared-view.mjs?v=arena-payouts-1');
+  const {playSharedBattle}=await import('./shared-view.mjs?v=account-careers-2');
   await playSharedBattle(data,(sent+received)/2,async()=>{
    const {error}=await client.rpc('gladiator_exit_battle',{id_in:id});if(error)throw error;
   });
@@ -448,7 +477,7 @@ window.gladiatorRankings=async function(tab){
    fighter.wins+=wins;fighter.fights+=fights;
    if(wins&&(!player.fav||wins>player.fav.wins))player.fav={id,name,wins};
    if(wins&&(!fighter.fav||wins>fighter.fav.wins))fighter.fav={id,name:record.nickname,wins};
-   players.set(key,player);fighters.set(id,fighter);
+   players.set(key,player);if(name)fighters.set(id,fighter);
   }
   if(data.length<pageSize)break;
  }
